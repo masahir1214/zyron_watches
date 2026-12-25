@@ -1,0 +1,7 @@
+# Chalane ka tareeqa
+
+    pip install -r requirements.txt
+    python app.py
+
+Phir http://127.0.0.1:5000 kholein. Orders orders.db mein save hote hain.
+Live par SECRET_KEY env variable set karein.

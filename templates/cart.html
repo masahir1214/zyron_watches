@@ -1,0 +1,22 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="wrap narrow"><h2>Your cart</h2>
+{% if order %}<p class="center">Order #{{ order }} mil gaya. Payment delivery par hogi.</p>
+{% elif not lines %}<p class="center">Cart khali hai. <a href="/shop">Shopping shuru karein</a></p>
+{% else %}
+  {% for p, q in lines %}
+  <div class="line"><span>{{ p.name }}</span>
+    <form method="post" action="{{ url_for('update_cart', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
+      <button name="step" value="-1" aria-label="Kam karein">−</button> {{ q }} <button name="step" value="1" aria-label="Zyada karein">+</button></form>
+    <b>Rs {{ p.price * q }}</b></div>
+  {% endfor %}
+  <p class="total">Total: Rs {{ total }}</p>
+  {% if error %}<p class="error">{{ error }}</p>{% endif %}
+  <form method="post" class="checkout"><input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input name="name" placeholder="Full name" required maxlength="80">
+    <input name="phone" placeholder="Phone" required maxlength="20">
+    <textarea name="address" placeholder="Address" required maxlength="300"></textarea>
+    <button class="btn">Place order (COD)</button></form>
+{% endif %}
+</section>
+{% endblock %}

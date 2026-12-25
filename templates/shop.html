@@ -1,0 +1,5 @@
+{% extends "base.html" %}{% from "card.html" import card with context %}
+{% block body %}
+<section class="wrap"><h2>{{ heading }}</h2>
+  <div class="grid">{% for p in products %}{{ card(p) }}{% else %}<p>Koi product nahi mila. <a href="/shop">Sab dekhein</a></p>{% endfor %}</div></section>
+{% endblock %}

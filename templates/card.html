@@ -1,0 +1,12 @@
+{% macro card(p) %}
+<article class="card">
+  <div class="pic c{{ p.id % 4 }}">
+    {% if p.old %}<span class="off">-{{ ((1 - p.price / p.old) * 100)|round|int }}%</span>{% endif %}
+    <form method="post" action="{{ url_for('update_cart', pid=p.id) }}">
+      <input type="hidden" name="csrf" value="{{ csrf() }}"><button>Add to cart</button>
+    </form>
+  </div>
+  <h3>{{ p.name }}</h3>
+  <p class="price">{% if p.old %}<del>Rs {{ p.old }}</del> <ins>Rs {{ p.price }}</ins>{% else %}Rs {{ p.price }}{% endif %}</p>
+</article>
+{% endmacro %}
