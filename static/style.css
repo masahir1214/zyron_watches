@@ -68,3 +68,10 @@ footer{background:#e7f0f0;text-align:center;padding:24px}
 @media(max-width:700px){
   .slide.brand{background-position:center top;background-size:100% auto;align-items:flex-end;min-height:560px;text-align:center;padding-bottom:56px}
 }
+
+.brandrow{display:flex;justify-content:center;align-items:center;gap:12px;flex-wrap:wrap}
+.social{display:grid;place-items:center;width:40px;height:40px;border-radius:50%;background:var(--accent);color:#fff}
+.social:hover{color:#fff;background:var(--primary)}
+footer{padding-bottom:90px}
+.whatsapp{position:fixed;right:20px;bottom:calc(20px + env(safe-area-inset-bottom,0px));z-index:20;display:grid;place-items:center;width:58px;height:58px;border-radius:50%;background:#25d366;color:#fff;box-shadow:0 4px 14px rgba(0,0,0,.3)}
+.whatsapp:hover{color:#fff;background:#1da851}

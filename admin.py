@@ -67,7 +67,7 @@ def logout():
 @bp.route("/")
 @bp.route("/<tab>")
 def panel(tab="products"):
-    if tab not in ("products", "categories", "orders", "images"):
+    if tab not in ("products", "categories", "orders", "images", "contact"):
         abort(404)
     return render_template("admin.html", tab=tab, statuses=STATUSES,
         cats=query("SELECT * FROM categories ORDER BY id"),
@@ -148,6 +148,27 @@ def order_status(oid):
 @bp.app_template_filter("items")
 def items_text(value):
     return ", ".join(f"{n} x{q}" for _, n, q, _ in json.loads(value))
+
+@bp.post("/contact")
+def contact():
+    f = {k: request.form.get(k, "").strip() for k in ("whatsapp", "instagram", "facebook", "email")}
+    number = "".join(ch for ch in f["whatsapp"] if ch.isdigit())
+    if number.startswith("00"):
+        number = number[2:]
+    elif number.startswith("0"):  # 03xx... -> 923xx...
+        number = "92" + number[1:]
+    f["whatsapp"] = number
+    if number and not 11 <= len(number) <= 15:
+        flash("WhatsApp number poora likhein, maslan 03001234567.")
+    elif any(f[k] and not f[k].startswith("https://") for k in ("instagram", "facebook")):
+        flash("Instagram aur Facebook ka poora link likhein (https:// se).")
+    elif f["email"] and "@" not in f["email"]:
+        flash("Email sahi likhein.")
+    else:
+        for k, v in f.items():
+            query("INSERT OR REPLACE INTO settings VALUES(?,?)", "contact_" + k, v)
+        flash("Contact details save ho gayin.")
+    return back("contact")
 
 @bp.post("/images")
 def images():

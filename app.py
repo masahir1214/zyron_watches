@@ -28,10 +28,12 @@ def cart_lines():
 @app.context_processor
 def shared():
     cats = query("SELECT * FROM categories ORDER BY id")
-    saved = {r["key"]: "uploads/" + r["value"] for r in query("SELECT * FROM settings WHERE key != 'seeded'")}
+    rows = {r["key"]: r["value"] for r in query("SELECT * FROM settings WHERE key != 'seeded'")}
+    contact = {k[8:]: v for k, v in rows.items() if k.startswith("contact_")}
+    saved = {k: "uploads/" + v for k, v in rows.items() if not k.startswith("contact_")}
     saved.setdefault("logo", "img/zyron logo.jpeg")
     return dict(categories=[c["name"] for c in cats], cat_images={c["name"]: c["image"] for c in cats},
-                media=saved, csrf=csrf_token, cart_count=sum(q for _, q in cart_lines()))
+                media=saved, contact=contact, csrf=csrf_token, cart_count=sum(q for _, q in cart_lines()))
 
 @app.route("/")
 def home():

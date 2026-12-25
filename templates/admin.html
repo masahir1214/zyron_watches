@@ -5,7 +5,7 @@
 {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
 <h2>ZYRON admin</h2>
 {% if tab != "login" %}
-<nav>{% for t in ["products","categories","orders","images"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
+<nav>{% for t in ["products","categories","orders","images","contact"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
 <a href="/">View store</a><form method="post" action="{{ url_for('admin.logout') }}">{{ token() }}<button>Log out</button></form></nav>
 {% endif %}
 {% for m in get_flashed_messages() %}<p class="error">{{ m }}</p>{% endfor %}
@@ -39,6 +39,9 @@
   {% if o.status == "Cancelled" %}<b>Cancelled</b>{% else %}<form method="post" action="{{ url_for('admin.order_status', oid=o.id) }}">{{ token() }}
   <select name="status">{% for s in statuses %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select><button>Update</button></form>{% endif %}</div>
 {% else %}<p>Abhi koi order nahi.</p>{% endfor %}
+{% elif tab == "contact" %}
+<form method="post" action="{{ url_for('admin.contact') }}" class="row">{{ token() }}
+  {% for k, t, h in [("whatsapp","WhatsApp number","03001234567"),("instagram","Instagram link","https://instagram.com/..."),("facebook","Facebook link","https://facebook.com/..."),("email","Email","name@example.com")] %}<label>{{ t }}<input name="{{ k }}" value="{{ contact.get(k, '') }}" placeholder="{{ h }}"></label>{% endfor %}<button>Save</button></form>
 {% else %}
 <form method="post" action="{{ url_for('admin.images') }}" enctype="multipart/form-data" class="row">{{ token() }}
   {% for k, t in [("logo","Logo"),("slide1","Slider image 1"),("slide2","Slider image 2")] %}<label>{{ t }}<input type="file" name="{{ k }}" accept="image/png,image/jpeg,image/webp"></label>{% endfor %}<button>Upload</button></form>
