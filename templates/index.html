@@ -1,7 +1,7 @@
 {% extends "base.html" %}{% from "card.html" import card with context %}
 {% block body %}
 <section class="slider">
-  {% for title, sub in [("New collection","Fresh picks for your home"),("Summer sale","Up to 70% off")] %}
+  {% for title, sub in [("New collection","Watches for gents, ladies and kids"),("Summer sale","Up to 70% off")] %}
   <div class="slide c{{ loop.index }} {{ 'active' if loop.first }}"><div class="wrap"><h1>{{ title }}</h1><p>{{ sub }}</p><a class="btn" href="/shop">Shop now</a></div></div>
   {% endfor %}
   <div class="dots"><button aria-label="Slide 1"></button><button aria-label="Slide 2"></button></div>
@@ -12,14 +12,14 @@
 <section class="wrap"><h2>Discounted</h2><p class="sub">Quality products</p>
   <div class="grid">{% for p in discounted %}{{ card(p) }}{% endfor %}</div></section>
 <section class="wrap banners">
-  <a class="c1" href="/shop"><small>Lookbook</small><strong>Make love this look</strong></a>
+  <a class="c1" href="/shop"><small>Lookbook</small><strong>Find your everyday watch</strong></a>
   <a class="c3" href="/shop"><small>Summer sale</small><strong>Up to 70% off</strong></a>
 </section>
 <section class="wrap"><h2>Best sellers</h2><p class="sub">Top sales this week</p>
   <div class="grid">{% for p in best %}{{ card(p) }}{% endfor %}</div>
   <p class="center"><a class="btn" href="/shop">See all products</a></p></section>
 <section class="wrap"><h2>Latest from the blog</h2><p class="sub">News and tips</p>
-  <div class="blog">{% for t in ["Organise a small kitchen","Baby care basics","A simple skin routine"] %}
+  <div class="blog">{% for t in ["How to choose a watch size","Caring for leather straps","A first watch for kids"] %}
     <article><div class="pic c{{ loop.index }}"></div><h3>{{ t }}</h3></article>{% endfor %}</div></section>
 <section class="wrap"><h2>Follow us on Instagram</h2>
   <div class="insta">{% for i in range(6) %}<div class="pic c{{ i % 4 }}"></div>{% endfor %}</div></section>

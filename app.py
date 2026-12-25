@@ -5,17 +5,17 @@ app = Flask(__name__)
 app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
 DB = os.path.join(app.root_path, "orders.db")
 
-CATEGORIES = ["Kitchen", "Baby", "Beauty", "Accessories"]
-# id, name, category, price (Rs), old price, best seller. Apne products yahan dalein.
+CATEGORIES = ["Gents", "Ladies", "Kids"]
+# id, name, category, price (Rs), old price, best seller. Apni watches yahan dalein.
 PRODUCTS = {p[0]: dict(zip(("id", "name", "cat", "price", "old", "best"), p)) for p in [
-    (1, "Vegetable chopper", "Kitchen", 1290, 1800, True),
-    (2, "Spice jar set", "Kitchen", 1650, None, True),
-    (3, "Baby feeding set", "Baby", 990, 1400, False),
-    (4, "Soft baby blanket", "Baby", 1850, None, True),
-    (5, "Makeup organiser", "Beauty", 1450, 2100, False),
-    (6, "Facial roller", "Beauty", 750, None, True),
-    (7, "Tote bag", "Accessories", 1200, 1700, False),
-    (8, "Hair clip pack", "Accessories", 450, None, False),
+    (1, "Classic leather watch", "Gents", 4500, 5800, True),
+    (2, "Steel chronograph", "Gents", 7200, None, True),
+    (3, "Black dial sport watch", "Gents", 3900, 4800, False),
+    (4, "Rose gold watch", "Ladies", 5200, None, True),
+    (5, "Slim mesh strap watch", "Ladies", 4100, 5500, False),
+    (6, "Pearl dial watch", "Ladies", 4800, None, True),
+    (7, "Kids digital watch", "Kids", 1500, 2000, False),
+    (8, "Kids colour strap watch", "Kids", 1200, None, False),
 ]}
 
 with sqlite3.connect(DB) as db:
@@ -36,7 +36,8 @@ def cart_lines():
 
 @app.context_processor
 def shared():
-    return dict(categories=CATEGORIES, csrf=csrf_token,
+    logo = os.path.exists(os.path.join(app.static_folder, "img", "logo.png"))
+    return dict(categories=CATEGORIES, csrf=csrf_token, has_logo=logo,
                 cart_count=sum(q for _, q in cart_lines()))
 
 @app.route("/")
