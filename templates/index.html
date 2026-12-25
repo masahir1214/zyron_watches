@@ -2,7 +2,7 @@
 {% block body %}
 <section class="slider">
   {% for title, sub in [("New collection","Watches for gents, ladies and kids"),("Summer sale","Up to 70% off")] %}
-  {% set img = media.get('slide' ~ loop.index) %}<div class="slide c{{ loop.index }} {{ 'active' if loop.first }}" {% if img %}style="background-image:url('{{ url_for('static', filename=img) }}')"{% endif %}><div class="wrap"><h1>{{ title }}</h1><p>{{ sub }}</p><a class="btn" href="/shop">Shop now</a></div></div>
+  {% set img = media.get('slide' ~ loop.index) %}<div class="slide c{{ loop.index }} {{ 'active' if loop.first }}" {% if img %}style="background-image:url('{{ url_for('static', filename=img) }}')"{% endif %}><div class="wrap"><div class="glass"><img src="{{ url_for('static', filename='img/zyron-mark.png') }}" alt="ZYRON"><h1>{{ title }}</h1><p>{{ sub }}</p><a class="btn" href="/shop">Shop now</a></div></div></div>
   {% endfor %}
   <div class="dots"><button aria-label="Slide 1"></button><button aria-label="Slide 2"></button></div>
 </section>
