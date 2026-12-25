@@ -84,3 +84,11 @@ footer{background:var(--accent);color:#fff}
 .brandrow{justify-content:flex-end;gap:6px}
 .brandrow .logo{position:absolute;left:50%;transform:translateX(-50%)}
 @media(max-width:600px){.brandrow{justify-content:center}.brandrow .logo{position:static;transform:none;flex-basis:100%;text-align:center}.brandrow .logo img{margin-inline:auto}}
+
+/* Compact footer: sirf naam, icons WhatsApp button se baayein */
+footer{padding:18px 100px 18px 24px;margin:0}
+.brandrow{min-height:40px}
+.brandname{position:absolute;left:50%;transform:translateX(-50%);white-space:nowrap}
+.brandname:hover{color:#fff;text-decoration:underline}
+.whatsapp{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+@media(max-width:700px){footer{padding:14px 90px 14px 16px}.brandrow{justify-content:center}.brandname{position:static;transform:none;flex-basis:100%;text-align:center}}
