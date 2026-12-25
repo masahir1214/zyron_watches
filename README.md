@@ -12,3 +12,5 @@ ADMIN_PASSWORD aur SECRET_KEY set karke app chalayein, phir /admin kholein.
 
     Windows PowerShell:  $env:ADMIN_PASSWORD="apna-password"; python app.py
     Linux/Mac:           ADMIN_PASSWORD="apna-password" python app.py
+
+Local par env ki jagah ADMIN_PASSWORD.txt (sirf password likhein) bhi rakh sakte hain. Ise commit na karein.

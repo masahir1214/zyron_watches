@@ -7,6 +7,20 @@ UPLOADS = os.path.join(ROOT, "static", "uploads")
 STATUSES = ["New", "Shipped", "Delivered", "Cancelled"]
 fails = {}  # ip -> ghalat login ke times
 
+def admin_password():
+    """Pehle env variable, warna ADMIN_PASSWORD.txt (project folder mein)."""
+    password = os.environ.get("ADMIN_PASSWORD")
+    if password:
+        return password
+    try:
+        with open(os.path.join(ROOT, "ADMIN_PASSWORD.txt"), "rb") as f:
+            raw = f.read()
+        # Windows PowerShell ka ">" UTF-16 mein likhta hai
+        utf16 = raw.startswith((b"\xff\xfe", b"\xfe\xff"))
+        return raw.decode("utf-16" if utf16 else "utf-8-sig").strip()
+    except FileNotFoundError:
+        return None
+
 def save_image(field):
     """Upload save karta hai; file na ho to None."""
     f = request.files.get(field)
@@ -30,7 +44,7 @@ def guard():
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
-    password = os.environ.get("ADMIN_PASSWORD")
+    password = admin_password()
     if request.method == "POST":
         ip = request.remote_addr
         recent = [t for t in fails.get(ip, []) if time.time() - t < 300]
@@ -42,7 +56,7 @@ def login():
             return redirect(url_for("admin.panel"))
         else:
             fails[ip] = recent + [time.time()]
-            flash("Password ghalat hai." if password else "Server par ADMIN_PASSWORD set nahi hai.")
+            flash("Password ghalat hai." if password else "ADMIN_PASSWORD env ya ADMIN_PASSWORD.txt set nahi hai.")
     return render_template("admin.html", tab="login")
 
 @bp.post("/logout")
