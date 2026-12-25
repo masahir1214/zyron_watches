@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ZYRON Admin</title><link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}"></head>
+<body class="admin"><div class="wrap">
+{% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
+<h2>ZYRON admin</h2>
+{% if tab != "login" %}
+<nav>{% for t in ["products","categories","orders","images"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
+<a href="/">View store</a><form method="post" action="{{ url_for('admin.logout') }}">{{ token() }}<button>Log out</button></form></nav>
+{% endif %}
+{% for m in get_flashed_messages() %}<p class="error">{{ m }}</p>{% endfor %}
+
+{% if tab == "login" %}
+<form method="post" class="row">{{ token() }}<input type="password" name="password" placeholder="Password" required><button>Log in</button></form>
+{% elif tab == "products" %}
+{% for p in [none] + products %}
+<div class="row"><form method="post" action="{{ url_for('admin.product') }}" enctype="multipart/form-data">{{ token() }}
+  {% if p %}<input type="hidden" name="id" value="{{ p.id }}">{% if p.image %}<img src="{{ url_for('static', filename='uploads/' + p.image) }}" alt="">{% endif %}{% else %}<b>New product</b>{% endif %}
+  <label>Name<input name="name" value="{{ p.name if p }}" required></label>
+  <label>Category<select name="cat">{% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if p and p.cat == c.id }}>{{ c.name }}</option>{% endfor %}</select></label>
+  <label>Price<input type="number" name="price" min="1" value="{{ p.price if p }}" required></label>
+  <label>Old price<input type="number" name="old" min="1" value="{{ p.old or '' if p }}"></label>
+  <label>Stock<input type="number" name="stock" min="0" value="{{ p.stock if p else 1 }}" required></label>
+  <label><input type="checkbox" name="best" {{ 'checked' if p and p.best }}> Best seller</label>
+  <label>Image<input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><button>Save</button></form>
+  {% if p %}<form method="post" action="{{ url_for('admin.delete_product', pid=p.id) }}">{{ token() }}<button>Delete</button></form>{% endif %}</div>
+{% endfor %}
+{% elif tab == "categories" %}
+{% for c in [none] + cats %}
+<div class="row"><form method="post" action="{{ url_for('admin.category') }}" enctype="multipart/form-data">{{ token() }}
+  {% if c %}<input type="hidden" name="id" value="{{ c.id }}">{% if c.image %}<img src="{{ url_for('static', filename='uploads/' + c.image) }}" alt="">{% endif %}{% endif %}
+  <label>{{ "Name" if c else "New category" }}<input name="name" value="{{ c.name if c }}" required></label>
+  <label>Image<input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><button>Save</button></form>
+  {% if c %}<form method="post" action="{{ url_for('admin.delete_category', cid=c.id) }}">{{ token() }}<button>Delete</button></form>{% endif %}</div>
+{% endfor %}
+{% elif tab == "orders" %}
+{% for o in orders %}
+<div class="row"><p><b>#{{ o.id }}</b> {{ o.created }} UTC<br>{{ o.name }}, {{ o.phone }}, {{ o.address }}<br>{{ o['items']|items }}. Rs {{ o.total }}</p>
+  {% if o.status == "Cancelled" %}<b>Cancelled</b>{% else %}<form method="post" action="{{ url_for('admin.order_status', oid=o.id) }}">{{ token() }}
+  <select name="status">{% for s in statuses %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select><button>Update</button></form>{% endif %}</div>
+{% else %}<p>Abhi koi order nahi.</p>{% endfor %}
+{% else %}
+<form method="post" action="{{ url_for('admin.images') }}" enctype="multipart/form-data" class="row">{{ token() }}
+  {% for k, t in [("logo","Logo"),("slide1","Slider image 1"),("slide2","Slider image 2")] %}<label>{{ t }}<input type="file" name="{{ k }}" accept="image/png,image/jpeg,image/webp"></label>{% endfor %}<button>Upload</button></form>
+{% endif %}
+</div></body></html>

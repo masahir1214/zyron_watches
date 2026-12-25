@@ -1,0 +1,38 @@
+import os, sqlite3
+from contextlib import contextmanager
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+DB = os.path.join(ROOT, "store.db")
+
+@contextmanager
+def connect():
+    con = sqlite3.connect(DB)
+    con.row_factory = sqlite3.Row
+    try:
+        with con:  # commit, ya error par rollback
+            yield con
+    finally:
+        con.close()
+
+def query(sql, *args):
+    with connect() as con:
+        return con.execute(sql, args).fetchall()
+
+def init():
+    with connect() as con:
+        con.executescript("""
+        CREATE TABLE IF NOT EXISTS categories(id INTEGER PRIMARY KEY, name TEXT UNIQUE, image TEXT);
+        CREATE TABLE IF NOT EXISTS products(id INTEGER PRIMARY KEY, name TEXT, cat INTEGER,
+            price INTEGER, old INTEGER, stock INTEGER, best INTEGER, image TEXT);
+        CREATE TABLE IF NOT EXISTS orders(id INTEGER PRIMARY KEY, name TEXT, phone TEXT, address TEXT,
+            items TEXT, total INTEGER, status TEXT DEFAULT 'New', created TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+        CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+        """)
+        if not con.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
+            con.executemany("INSERT INTO categories(id,name) VALUES(?,?)", [(1, "Gents"), (2, "Ladies"), (3, "Kids")])
+            con.executemany("INSERT INTO products(name,cat,price,old,stock,best) VALUES(?,?,?,?,10,?)", [
+                ("Classic leather watch", 1, 4500, 5800, 1), ("Steel chronograph", 1, 7200, None, 1),
+                ("Black dial sport watch", 1, 3900, 4800, 0), ("Rose gold watch", 2, 5200, None, 1),
+                ("Slim mesh strap watch", 2, 4100, 5500, 0), ("Pearl dial watch", 2, 4800, None, 1),
+                ("Kids digital watch", 3, 1500, 2000, 0), ("Kids colour strap watch", 3, 1200, None, 0)])
+            con.execute("INSERT INTO settings VALUES('seeded','1')")

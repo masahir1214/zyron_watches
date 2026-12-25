@@ -1,0 +1,148 @@
+import hmac, json, os, sqlite3, time, uuid
+from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
+from db import ROOT, connect, query
+
+bp = Blueprint("admin", __name__, url_prefix="/admin")
+UPLOADS = os.path.join(ROOT, "static", "uploads")
+STATUSES = ["New", "Shipped", "Delivered", "Cancelled"]
+fails = {}  # ip -> ghalat login ke times
+
+def save_image(field):
+    """Upload save karta hai; file na ho to None."""
+    f = request.files.get(field)
+    if not f or not f.filename:
+        return None
+    head = f.stream.read(12)
+    f.stream.seek(0)
+    ext = ("png" if head.startswith(b"\x89PNG") else "jpg" if head.startswith(b"\xff\xd8\xff")
+           else "webp" if head[:4] == b"RIFF" and head[8:] == b"WEBP" else None)
+    if not ext:
+        raise ValueError("Sirf PNG, JPG ya WEBP image upload karein.")
+    os.makedirs(UPLOADS, exist_ok=True)
+    name = f"{uuid.uuid4().hex}.{ext}"
+    f.save(os.path.join(UPLOADS, name))
+    return name
+
+@bp.before_request
+def guard():
+    if request.endpoint != "admin.login" and not session.get("admin"):
+        return redirect(url_for("admin.login"))
+
+@bp.route("/login", methods=["GET", "POST"])
+def login():
+    password = os.environ.get("ADMIN_PASSWORD")
+    if request.method == "POST":
+        ip = request.remote_addr
+        recent = [t for t in fails.get(ip, []) if time.time() - t < 300]
+        if len(recent) >= 5:
+            flash("Bohat zyada koshishein. 5 minute baad try karein.")
+        elif password and hmac.compare_digest(request.form.get("password", "").encode(), password.encode()):
+            session.clear()
+            session["admin"] = True
+            return redirect(url_for("admin.panel"))
+        else:
+            fails[ip] = recent + [time.time()]
+            flash("Password ghalat hai." if password else "Server par ADMIN_PASSWORD set nahi hai.")
+    return render_template("admin.html", tab="login")
+
+@bp.post("/logout")
+def logout():
+    session.clear()
+    return redirect(url_for("admin.login"))
+
+@bp.route("/")
+@bp.route("/<tab>")
+def panel(tab="products"):
+    if tab not in ("products", "categories", "orders", "images"):
+        abort(404)
+    return render_template("admin.html", tab=tab, statuses=STATUSES,
+        cats=query("SELECT * FROM categories ORDER BY id"),
+        products=query("SELECT * FROM products ORDER BY id DESC"),
+        orders=query("SELECT * FROM orders ORDER BY id DESC"))
+
+def back(tab):
+    return redirect(url_for("admin.panel", tab=tab))
+
+@bp.post("/product")
+def product():
+    f = request.form
+    try:
+        name, pid = f["name"].strip(), f.get("id")
+        price, stock, cat = int(f["price"]), int(f["stock"]), int(f["cat"])
+        old = int(f["old"]) if f.get("old") else None
+        if not name or price <= 0 or stock < 0 or (old and old <= price):
+            raise ValueError("Check karein: price 0 se zyada, old price naye se zyada.")
+        image = save_image("image")
+        values = (name, cat, price, old, stock, int("best" in f))
+        with connect() as con:
+            if pid:
+                con.execute("UPDATE products SET name=?,cat=?,price=?,old=?,stock=?,best=?,image=COALESCE(?,image) WHERE id=?",
+                            (*values, image, pid))
+            else:
+                con.execute("INSERT INTO products(name,cat,price,old,stock,best,image) VALUES(?,?,?,?,?,?,?)",
+                            (*values, image))
+        flash("Product save ho gaya.")
+    except (ValueError, KeyError) as e:
+        flash(str(e))
+    return back("products")
+
+@bp.post("/product/<int:pid>/delete")
+def delete_product(pid):
+    query("DELETE FROM products WHERE id=?", pid)
+    return back("products")
+
+@bp.post("/category")
+def category():
+    name, cid = request.form.get("name", "").strip(), request.form.get("id")
+    try:
+        if not name:
+            raise ValueError("Category ka naam likhein.")
+        image = save_image("image")
+        if cid:
+            query("UPDATE categories SET name=?, image=COALESCE(?,image) WHERE id=?", name, image, cid)
+        else:
+            query("INSERT INTO categories(name,image) VALUES(?,?)", name, image)
+        flash("Category save ho gayi.")
+    except ValueError as e:
+        flash(str(e))
+    except sqlite3.IntegrityError:
+        flash("Yeh category pehle se hai.")
+    return back("categories")
+
+@bp.post("/category/<int:cid>/delete")
+def delete_category(cid):
+    if query("SELECT 1 FROM products WHERE cat=?", cid):
+        flash("Pehle is category ke products delete ya move karein.")
+    else:
+        query("DELETE FROM categories WHERE id=?", cid)
+    return back("categories")
+
+@bp.post("/order/<int:oid>")
+def order_status(oid):
+    status = request.form.get("status")
+    if status not in STATUSES:
+        abort(400)
+    with connect() as con:
+        # Cancelled final hai, taake stock do dafa wapas na ho
+        changed = con.execute("UPDATE orders SET status=? WHERE id=? AND status!='Cancelled'", (status, oid)).rowcount
+        if changed and status == "Cancelled":
+            items = con.execute("SELECT items FROM orders WHERE id=?", (oid,)).fetchone()[0]
+            for pid, _, qty, _ in json.loads(items):
+                con.execute("UPDATE products SET stock=stock+? WHERE id=?", (qty, pid))
+    return back("orders")
+
+@bp.app_template_filter("items")
+def items_text(value):
+    return ", ".join(f"{n} x{q}" for _, n, q, _ in json.loads(value))
+
+@bp.post("/images")
+def images():
+    try:
+        for key in ("logo", "slide1", "slide2"):
+            name = save_image(key)
+            if name:
+                query("INSERT OR REPLACE INTO settings VALUES(?,?)", key, name)
+        flash("Images save ho gayin.")
+    except ValueError as e:
+        flash(str(e))
+    return back("images")

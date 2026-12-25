@@ -2,12 +2,12 @@
 {% block body %}
 <section class="slider">
   {% for title, sub in [("New collection","Watches for gents, ladies and kids"),("Summer sale","Up to 70% off")] %}
-  <div class="slide c{{ loop.index }} {{ 'active' if loop.first }}"><div class="wrap"><h1>{{ title }}</h1><p>{{ sub }}</p><a class="btn" href="/shop">Shop now</a></div></div>
+  {% set img = media.get('slide' ~ loop.index) %}<div class="slide c{{ loop.index }} {{ 'active' if loop.first }}" {% if img %}style="background-image:url('{{ url_for('static', filename=img) }}')"{% endif %}><div class="wrap"><h1>{{ title }}</h1><p>{{ sub }}</p><a class="btn" href="/shop">Shop now</a></div></div>
   {% endfor %}
   <div class="dots"><button aria-label="Slide 1"></button><button aria-label="Slide 2"></button></div>
 </section>
 <section class="wrap cats">
-  {% for c in categories %}<a class="c{{ loop.index0 }}" href="{{ url_for('shop', cat=c) }}"><span>{{ c }}</span></a>{% endfor %}
+  {% for c in categories %}<a class="c{{ loop.index0 % 4 }}" href="{{ url_for('shop', cat=c) }}" {% if cat_images[c] %}style="background-image:url('{{ url_for('static', filename='uploads/' + cat_images[c]) }}')"{% endif %}><span>{{ c }}</span></a>{% endfor %}
 </section>
 <section class="wrap"><h2>Discounted</h2><p class="sub">Quality products</p>
   <div class="grid">{% for p in discounted %}{{ card(p) }}{% endfor %}</div></section>

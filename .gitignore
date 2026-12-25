@@ -1,2 +1,4 @@
 orders.db
 __pycache__/
+store.db
+static/uploads/
