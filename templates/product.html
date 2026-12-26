@@ -16,14 +16,16 @@
   {% for m in get_flashed_messages() %}<p class="error center">{{ m }}</p>{% endfor %}
   {% for r in reviews %}
   <article class="review"><b>{{ r.name }}</b> <span class="stars" aria-label="{{ r.rating }} out of 5">{{ "★" * r.rating }}{{ "☆" * (5 - r.rating) }}</span>
-    <small>{{ r.created[:10] }}</small><p>{{ r.text }}</p></article>
+    <small>{{ r.created[:10] }}</small><p>{{ r.text }}</p>
+    {% if r.image %}{% set src = url_for('static', filename='uploads/' + r.image) %}<a href="{{ src }}" target="_blank" rel="noopener"><img src="{{ src }}" alt="Photo from {{ r.name }}" loading="lazy"></a>{% endif %}</article>
   {% else %}<p class="center">No reviews yet.</p>{% endfor %}
   <h3>Write a review</h3>
   <p>Share your experience with this watch.</p>
-  <form method="post" action="{{ url_for('reviews.add', pid=p.id) }}" class="checkout"><input type="hidden" name="csrf" value="{{ csrf() }}">
+  <form method="post" action="{{ url_for('reviews.add', pid=p.id) }}" class="checkout" enctype="multipart/form-data"><input type="hidden" name="csrf" value="{{ csrf() }}">
     <input name="name" placeholder="Your name" required maxlength="30">
     <select name="rating" aria-label="Rating" required><option value="">Choose a rating</option>{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ "★" * n }}</option>{% endfor %}</select>
     <textarea name="text" placeholder="Your review" required maxlength="600"></textarea>
+    <label>Add a photo (optional, max 10 MB)<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
     <button class="btn">Submit review</button></form>
 </section>
 {% endblock %}

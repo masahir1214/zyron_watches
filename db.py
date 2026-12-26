@@ -36,6 +36,8 @@ def init():
         for column in ("payment TEXT DEFAULT 'COD'", "fee INTEGER DEFAULT 0", "reference TEXT DEFAULT ''"):
             if column.split()[0] not in have:
                 con.execute("ALTER TABLE orders ADD COLUMN " + column)
+        if "image" not in [c["name"] for c in con.execute("PRAGMA table_info(reviews)")]:
+            con.execute("ALTER TABLE reviews ADD COLUMN image TEXT")
         if not con.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
             con.executemany("INSERT INTO categories(id,name) VALUES(?,?)", [(1, "Gents"), (2, "Ladies"), (3, "Kids")])
             con.executemany("INSERT INTO products(name,cat,price,old,stock,best) VALUES(?,?,?,?,10,?)", [

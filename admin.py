@@ -37,6 +37,14 @@ def save_image(field):
     f.save(os.path.join(UPLOADS, name))
     return name
 
+def remove_reviews(where, value):
+    """Delete reviews together with their photo files."""
+    for r in query(f"SELECT image FROM reviews WHERE {where} AND image IS NOT NULL", value):
+        path = os.path.join(UPLOADS, r["image"])
+        if os.path.exists(path):
+            os.remove(path)
+    query(f"DELETE FROM reviews WHERE {where}", value)
+
 @bp.before_request
 def guard():
     if request.endpoint != "admin.login" and not session.get("admin"):
@@ -105,7 +113,7 @@ def product():
 @bp.post("/product/<int:pid>/delete")
 def delete_product(pid):
     query("DELETE FROM products WHERE id=?", pid)
-    query("DELETE FROM reviews WHERE product=?", pid)
+    remove_reviews("product=?", pid)
     return back("products")
 
 @bp.post("/category")
@@ -175,7 +183,7 @@ def contact():
 
 @bp.post("/review/<int:rid>/delete")
 def delete_review(rid):
-    query("DELETE FROM reviews WHERE id=?", rid)
+    remove_reviews("id=?", rid)
     return back("reviews")
 
 @bp.post("/payment")
