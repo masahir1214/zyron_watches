@@ -67,12 +67,13 @@ def logout():
 @bp.route("/")
 @bp.route("/<tab>")
 def panel(tab="products"):
-    if tab not in ("products", "categories", "orders", "images", "contact"):
+    if tab not in ("products", "categories", "orders", "images", "contact", "reviews"):
         abort(404)
     return render_template("admin.html", tab=tab, statuses=STATUSES,
         cats=query("SELECT * FROM categories ORDER BY id"),
         products=query("SELECT * FROM products ORDER BY id DESC"),
-        orders=query("SELECT * FROM orders ORDER BY id DESC"))
+        orders=query("SELECT * FROM orders ORDER BY id DESC"),
+        reviews=query("SELECT r.*, p.name AS product_name FROM reviews r JOIN products p ON p.id=r.product ORDER BY r.id DESC"))
 
 def back(tab):
     return redirect(url_for("admin.panel", tab=tab))
@@ -87,13 +88,13 @@ def product():
         if not name or price <= 0 or stock < 0 or (old and old <= price):
             raise ValueError("Check karein: price 0 se zyada, old price naye se zyada.")
         image = save_image("image")
-        values = (name, cat, price, old, stock, int("best" in f))
+        values = (name, cat, price, old, stock, int("best" in f), f.get("description", "").strip()[:2000])
         with connect() as con:
             if pid:
-                con.execute("UPDATE products SET name=?,cat=?,price=?,old=?,stock=?,best=?,image=COALESCE(?,image) WHERE id=?",
+                con.execute("UPDATE products SET name=?,cat=?,price=?,old=?,stock=?,best=?,description=?,image=COALESCE(?,image) WHERE id=?",
                             (*values, image, pid))
             else:
-                con.execute("INSERT INTO products(name,cat,price,old,stock,best,image) VALUES(?,?,?,?,?,?,?)",
+                con.execute("INSERT INTO products(name,cat,price,old,stock,best,description,image) VALUES(?,?,?,?,?,?,?,?)",
                             (*values, image))
         flash("Product save ho gaya.")
     except (ValueError, KeyError) as e:
@@ -103,6 +104,7 @@ def product():
 @bp.post("/product/<int:pid>/delete")
 def delete_product(pid):
     query("DELETE FROM products WHERE id=?", pid)
+    query("DELETE FROM reviews WHERE product=?", pid)
     return back("products")
 
 @bp.post("/category")
@@ -169,6 +171,11 @@ def contact():
             query("INSERT OR REPLACE INTO settings VALUES(?,?)", "contact_" + k, v)
         flash("Contact details save ho gayin.")
     return back("contact")
+
+@bp.post("/review/<int:rid>/delete")
+def delete_review(rid):
+    query("DELETE FROM reviews WHERE id=?", rid)
+    return back("reviews")
 
 @bp.post("/images")
 def images():

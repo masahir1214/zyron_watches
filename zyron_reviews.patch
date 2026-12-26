@@ -1,0 +1,261 @@
+diff --git a/admin.py b/admin.py
+index 76ef9e8..a1e7c0a 100644
+--- a/admin.py
++++ b/admin.py
+@@ -67,12 +67,13 @@ def logout():
+ @bp.route("/")
+ @bp.route("/<tab>")
+ def panel(tab="products"):
+-    if tab not in ("products", "categories", "orders", "images", "contact"):
++    if tab not in ("products", "categories", "orders", "images", "contact", "reviews"):
+         abort(404)
+     return render_template("admin.html", tab=tab, statuses=STATUSES,
+         cats=query("SELECT * FROM categories ORDER BY id"),
+         products=query("SELECT * FROM products ORDER BY id DESC"),
+-        orders=query("SELECT * FROM orders ORDER BY id DESC"))
++        orders=query("SELECT * FROM orders ORDER BY id DESC"),
++        reviews=query("SELECT r.*, p.name AS product_name FROM reviews r JOIN products p ON p.id=r.product ORDER BY r.id DESC"))
+ 
+ def back(tab):
+     return redirect(url_for("admin.panel", tab=tab))
+@@ -87,13 +88,13 @@ def product():
+         if not name or price <= 0 or stock < 0 or (old and old <= price):
+             raise ValueError("Check karein: price 0 se zyada, old price naye se zyada.")
+         image = save_image("image")
+-        values = (name, cat, price, old, stock, int("best" in f))
++        values = (name, cat, price, old, stock, int("best" in f), f.get("description", "").strip()[:2000])
+         with connect() as con:
+             if pid:
+-                con.execute("UPDATE products SET name=?,cat=?,price=?,old=?,stock=?,best=?,image=COALESCE(?,image) WHERE id=?",
++                con.execute("UPDATE products SET name=?,cat=?,price=?,old=?,stock=?,best=?,description=?,image=COALESCE(?,image) WHERE id=?",
+                             (*values, image, pid))
+             else:
+-                con.execute("INSERT INTO products(name,cat,price,old,stock,best,image) VALUES(?,?,?,?,?,?,?)",
++                con.execute("INSERT INTO products(name,cat,price,old,stock,best,description,image) VALUES(?,?,?,?,?,?,?,?)",
+                             (*values, image))
+         flash("Product save ho gaya.")
+     except (ValueError, KeyError) as e:
+@@ -103,6 +104,7 @@ def product():
+ @bp.post("/product/<int:pid>/delete")
+ def delete_product(pid):
+     query("DELETE FROM products WHERE id=?", pid)
++    query("DELETE FROM reviews WHERE product=?", pid)
+     return back("products")
+ 
+ @bp.post("/category")
+@@ -170,6 +172,11 @@ def contact():
+         flash("Contact details save ho gayin.")
+     return back("contact")
+ 
++@bp.post("/review/<int:rid>/delete")
++def delete_review(rid):
++    query("DELETE FROM reviews WHERE id=?", rid)
++    return back("reviews")
++
+ @bp.post("/images")
+ def images():
+     try:
+diff --git a/app.py b/app.py
+index 4e9fcc9..0c8ca7a 100644
+--- a/app.py
++++ b/app.py
+@@ -1,6 +1,7 @@
+ import json, os, secrets
+ from flask import Flask, abort, redirect, render_template, request, session, url_for
+ import admin
++import reviews
+ from db import connect, init, query
+ 
+ app = Flask(__name__)
+@@ -9,6 +10,7 @@ app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+ app.config.update(MAX_CONTENT_LENGTH=5 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Lax")
+ init()
+ app.register_blueprint(admin.bp)
++app.register_blueprint(reviews.bp)
+ 
+ SELECT = """SELECT p.*, c.name AS category FROM products p JOIN categories c ON c.id = p.cat"""
+ 
+diff --git a/db.py b/db.py
+index 168679f..2ce639f 100644
+--- a/db.py
++++ b/db.py
+@@ -28,6 +28,10 @@ def init():
+             items TEXT, total INTEGER, status TEXT DEFAULT 'New', created TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
+         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
+         """)
++        con.execute("""CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY, product INTEGER, order_id INTEGER,
++            name TEXT, rating INTEGER, text TEXT, created TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(product, order_id))""")
++        if "description" not in [c["name"] for c in con.execute("PRAGMA table_info(products)")]:
++            con.execute("ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''")
+         if not con.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
+             con.executemany("INSERT INTO categories(id,name) VALUES(?,?)", [(1, "Gents"), (2, "Ladies"), (3, "Kids")])
+             con.executemany("INSERT INTO products(name,cat,price,old,stock,best) VALUES(?,?,?,?,10,?)", [
+diff --git a/reviews.py b/reviews.py
+new file mode 100644
+index 0000000..c5b1d38
+--- /dev/null
++++ b/reviews.py
+@@ -0,0 +1,47 @@
++import json, sqlite3, time
++from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
++from db import connect, query
++
++bp = Blueprint("reviews", __name__)
++tries = {}  # ip -> review koshishon ke times
++
++def digits(phone):
++    return "".join(c for c in phone if c.isdigit())[-10:]
++
++def get_product(pid):
++    rows = query("SELECT p.*, c.name AS category FROM products p JOIN categories c ON c.id=p.cat WHERE p.id=?", pid)
++    return rows[0] if rows else abort(404)
++
++@bp.route("/product/<int:pid>")
++def product(pid):
++    items = query("SELECT * FROM reviews WHERE product=? ORDER BY id DESC", pid)
++    average = round(sum(r["rating"] for r in items) / len(items), 1) if items else None
++    return render_template("product.html", p=get_product(pid), reviews=items, average=average)
++
++@bp.post("/product/<int:pid>/review")
++def add(pid):
++    get_product(pid)
++    done = redirect(url_for("reviews.product", pid=pid, _anchor="reviews"))
++    ip = request.remote_addr
++    tries[ip] = [t for t in tries.get(ip, []) if time.time() - t < 600] + [time.time()]
++    if len(tries[ip]) > 8:
++        flash("Bohat zyada koshishein. Thori dair baad try karein.")
++        return done
++    order_id = request.form.get("order", "").strip().lstrip("#")
++    phone, text = digits(request.form.get("phone", "")), request.form.get("text", "").strip()[:600]
++    rating = request.form.get("rating", 0, type=int)
++    if not (order_id.isdecimal() and len(order_id) < 10 and len(phone) == 10 and text and 1 <= rating <= 5):
++        flash("Order number, phone, rating aur review sab sahi likhein.")
++        return done
++    with connect() as con:
++        order = con.execute("SELECT * FROM orders WHERE id=? AND status='Delivered'", (int(order_id),)).fetchone()
++        if not order or digits(order["phone"]) != phone or pid not in [i[0] for i in json.loads(order["items"])]:
++            flash("Is product ka koi delivered order in details se nahi mila.")
++            return done
++        try:
++            con.execute("INSERT INTO reviews(product,order_id,name,rating,text) VALUES(?,?,?,?,?)",
++                        (pid, order["id"], order["name"].split()[0][:30], rating, text))
++            flash("Shukriya! Aap ka review lag gaya.")
++        except sqlite3.IntegrityError:
++            flash("Is order par aap review de chuke hain.")
++    return done
+diff --git a/static/style.css b/static/style.css
+index f16f0cd..2056ecd 100644
+--- a/static/style.css
++++ b/static/style.css
+@@ -92,3 +92,12 @@ footer{padding:18px 100px 18px 24px;margin:0}
+ .brandname:hover{color:#fff;text-decoration:underline}
+ .whatsapp{bottom:calc(10px + env(safe-area-inset-bottom,0px))}
+ @media(max-width:700px){footer{padding:14px 90px 14px 16px}.brandrow{justify-content:center}.brandname{position:static;transform:none;flex-basis:100%;text-align:center}}
++
++/* Product page aur reviews */
++.card .open{position:absolute;inset:0}
++.detail{display:grid;grid-template-columns:repeat(auto-fit,minmax(280px,1fr));gap:36px;align-items:start;padding-top:36px}
++.detail .pic{max-width:460px;width:100%}
++.big{font-size:22px;margin-block:8px}.desc{white-space:pre-line}
++.review{border-bottom:1px solid #eee;padding:14px 0;overflow-wrap:anywhere}.review small{display:block}
++.stars{color:#b7862c}#reviews h3{margin-top:28px}
++select,.admin textarea{font:inherit;padding:9px 16px;border:1px solid #ddd;border-radius:12px}
+diff --git a/templates/admin.html b/templates/admin.html
+index 06ded61..8bc819c 100644
+--- a/templates/admin.html
++++ b/templates/admin.html
+@@ -5,7 +5,7 @@
+ {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
+ <h2>ZYRON admin</h2>
+ {% if tab != "login" %}
+-<nav>{% for t in ["products","categories","orders","images","contact"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
++<nav>{% for t in ["products","categories","orders","images","contact","reviews"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
+ <a href="/">View store</a><form method="post" action="{{ url_for('admin.logout') }}">{{ token() }}<button>Log out</button></form></nav>
+ {% endif %}
+ {% for m in get_flashed_messages() %}<p class="error">{{ m }}</p>{% endfor %}
+@@ -22,6 +22,7 @@
+   <label>Old price<input type="number" name="old" min="1" value="{{ p.old or '' if p }}"></label>
+   <label>Stock<input type="number" name="stock" min="0" value="{{ p.stock if p else 1 }}" required></label>
+   <label><input type="checkbox" name="best" {{ 'checked' if p and p.best }}> Best seller</label>
++  <label>Details<textarea name="description" maxlength="2000">{{ p.description or '' if p }}</textarea></label>
+   <label>Image<input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><button>Save</button></form>
+   {% if p %}<form method="post" action="{{ url_for('admin.delete_product', pid=p.id) }}">{{ token() }}<button>Delete</button></form>{% endif %}</div>
+ {% endfor %}
+@@ -39,6 +40,10 @@
+   {% if o.status == "Cancelled" %}<b>Cancelled</b>{% else %}<form method="post" action="{{ url_for('admin.order_status', oid=o.id) }}">{{ token() }}
+   <select name="status">{% for s in statuses %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select><button>Update</button></form>{% endif %}</div>
+ {% else %}<p>Abhi koi order nahi.</p>{% endfor %}
++{% elif tab == "reviews" %}
++{% for r in reviews %}<div class="row"><p><b>{{ r.product_name }}</b>: {{ r.rating }}/5, {{ r.name }} (order #{{ r.order_id }})<br>{{ r.text }}</p>
++  <form method="post" action="{{ url_for('admin.delete_review', rid=r.id) }}">{{ token() }}<button>Delete</button></form></div>
++{% else %}<p>Abhi koi review nahi.</p>{% endfor %}
+ {% elif tab == "contact" %}
+ <form method="post" action="{{ url_for('admin.contact') }}" class="row">{{ token() }}
+   {% for k, t, h in [("whatsapp","WhatsApp number","03001234567"),("instagram","Instagram link","https://instagram.com/..."),("facebook","Facebook link","https://facebook.com/..."),("email","Email","name@example.com")] %}<label>{{ t }}<input name="{{ k }}" value="{{ contact.get(k, '') }}" placeholder="{{ h }}"></label>{% endfor %}<button>Save</button></form>
+diff --git a/templates/card.html b/templates/card.html
+index 06a6a6d..e6cf719 100644
+--- a/templates/card.html
++++ b/templates/card.html
+@@ -2,11 +2,12 @@
+ <article class="card">
+   <div class="pic c{{ p.id % 4 }}" {% if p.image %}style="background-image:url('{{ url_for('static', filename='uploads/' + p.image) }}')"{% endif %}>
+     {% if p.old %}<span class="off">-{{ ((1 - p.price / p.old) * 100)|round|int }}%</span>{% endif %}
++    <a class="open" href="{{ url_for('reviews.product', pid=p.id) }}" aria-label="{{ p.name }} ki details"></a>
+     <form method="post" action="{{ url_for('update_cart', pid=p.id) }}">
+       <input type="hidden" name="csrf" value="{{ csrf() }}"><button {{ 'disabled' if p.stock < 1 }}>{{ "Sold out" if p.stock < 1 else "Add to cart" }}</button>
+     </form>
+   </div>
+-  <h3>{{ p.name }}</h3>
++  <h3><a href="{{ url_for('reviews.product', pid=p.id) }}">{{ p.name }}</a></h3>
+   <p class="price">{% if p.old %}<del>Rs {{ p.old }}</del> <ins>Rs {{ p.price }}</ins>{% else %}Rs {{ p.price }}{% endif %}</p>
+ </article>
+ {% endmacro %}
+diff --git a/templates/cart.html b/templates/cart.html
+index 6ecfd91..727a2ed 100644
+--- a/templates/cart.html
++++ b/templates/cart.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% block body %}
+ <section class="wrap narrow"><h2>Your cart</h2>
+-{% if order %}<p class="center">Order #{{ order }} mil gaya. Payment delivery par hogi.</p>
++{% if order %}<p class="center">Order #{{ order }} mil gaya. Payment delivery par hogi. Yeh number sambhal kar rakhein, review dene ke liye chahiye hoga.</p>
+ {% elif not lines %}<p class="center">Cart khali hai. <a href="/shop">Shopping shuru karein</a></p>
+ {% else %}
+   {% for p, q in lines %}
+diff --git a/templates/product.html b/templates/product.html
+new file mode 100644
+index 0000000..20ccf50
+--- /dev/null
++++ b/templates/product.html
+@@ -0,0 +1,30 @@
++{% extends "base.html" %}
++{% block body %}
++<section class="wrap detail">
++  <div class="pic c{{ p.id % 4 }}" {% if p.image %}style="background-image:url('{{ url_for('static', filename='uploads/' + p.image) }}')"{% endif %}></div>
++  <div>
++    <h1>{{ p.name }}</h1>
++    <p>{{ p.category }}{% if average %} · ★ {{ average }} ({{ reviews|length }} reviews){% endif %}</p>
++    <p class="big">{% if p.old %}<del>Rs {{ p.old }}</del> <ins>Rs {{ p.price }}</ins>{% else %}Rs {{ p.price }}{% endif %}</p>
++    {% if p.description %}<p class="desc">{{ p.description }}</p>{% endif %}
++    <form method="post" action="{{ url_for('update_cart', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
++      <button class="btn" {{ 'disabled' if p.stock < 1 }}>{{ "Sold out" if p.stock < 1 else "Add to cart" }}</button></form>
++  </div>
++</section>
++<section class="wrap narrow" id="reviews">
++  <h2>Customer reviews</h2>
++  {% for m in get_flashed_messages() %}<p class="error center">{{ m }}</p>{% endfor %}
++  {% for r in reviews %}
++  <article class="review"><b>{{ r.name }}</b> <span class="stars" aria-label="{{ r.rating }} out of 5">{{ "★" * r.rating }}{{ "☆" * (5 - r.rating) }}</span>
++    <small>Verified buyer · {{ r.created[:10] }}</small><p>{{ r.text }}</p></article>
++  {% else %}<p class="center">Abhi koi review nahi.</p>{% endfor %}
++  <h3>Review likhein</h3>
++  <p>Yeh product receive karne wale customers apna order number aur phone de kar review likh sakte hain.</p>
++  <form method="post" action="{{ url_for('reviews.add', pid=p.id) }}" class="checkout"><input type="hidden" name="csrf" value="{{ csrf() }}">
++    <input name="order" placeholder="Order number" inputmode="numeric" required>
++    <input name="phone" placeholder="Order wala phone number" required maxlength="20">
++    <select name="rating" aria-label="Rating" required><option value="">Rating chunein</option>{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ "★" * n }}</option>{% endfor %}</select>
++    <textarea name="text" placeholder="Aap ka review" required maxlength="600"></textarea>
++    <button class="btn">Submit review</button></form>
++</section>
++{% endblock %}

@@ -5,7 +5,7 @@
 {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
 <h2>ZYRON admin</h2>
 {% if tab != "login" %}
-<nav>{% for t in ["products","categories","orders","images","contact"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
+<nav>{% for t in ["products","categories","orders","images","contact","reviews"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
 <a href="/">View store</a><form method="post" action="{{ url_for('admin.logout') }}">{{ token() }}<button>Log out</button></form></nav>
 {% endif %}
 {% for m in get_flashed_messages() %}<p class="error">{{ m }}</p>{% endfor %}
@@ -22,6 +22,7 @@
   <label>Old price<input type="number" name="old" min="1" value="{{ p.old or '' if p }}"></label>
   <label>Stock<input type="number" name="stock" min="0" value="{{ p.stock if p else 1 }}" required></label>
   <label><input type="checkbox" name="best" {{ 'checked' if p and p.best }}> Best seller</label>
+  <label>Details<textarea name="description" maxlength="2000">{{ p.description or '' if p }}</textarea></label>
   <label>Image<input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><button>Save</button></form>
   {% if p %}<form method="post" action="{{ url_for('admin.delete_product', pid=p.id) }}">{{ token() }}<button>Delete</button></form>{% endif %}</div>
 {% endfor %}
@@ -39,6 +40,10 @@
   {% if o.status == "Cancelled" %}<b>Cancelled</b>{% else %}<form method="post" action="{{ url_for('admin.order_status', oid=o.id) }}">{{ token() }}
   <select name="status">{% for s in statuses %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select><button>Update</button></form>{% endif %}</div>
 {% else %}<p>Abhi koi order nahi.</p>{% endfor %}
+{% elif tab == "reviews" %}
+{% for r in reviews %}<div class="row"><p><b>{{ r.product_name }}</b>: {{ r.rating }}/5, {{ r.name }} (order #{{ r.order_id }})<br>{{ r.text }}</p>
+  <form method="post" action="{{ url_for('admin.delete_review', rid=r.id) }}">{{ token() }}<button>Delete</button></form></div>
+{% else %}<p>Abhi koi review nahi.</p>{% endfor %}
 {% elif tab == "contact" %}
 <form method="post" action="{{ url_for('admin.contact') }}" class="row">{{ token() }}
   {% for k, t, h in [("whatsapp","WhatsApp number","03001234567"),("instagram","Instagram link","https://instagram.com/..."),("facebook","Facebook link","https://facebook.com/..."),("email","Email","name@example.com")] %}<label>{{ t }}<input name="{{ k }}" value="{{ contact.get(k, '') }}" placeholder="{{ h }}"></label>{% endfor %}<button>Save</button></form>

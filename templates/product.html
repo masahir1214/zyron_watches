@@ -1,0 +1,30 @@
+{% extends "base.html" %}
+{% block body %}
+<section class="wrap detail">
+  <div class="pic c{{ p.id % 4 }}" {% if p.image %}style="background-image:url('{{ url_for('static', filename='uploads/' + p.image) }}')"{% endif %}></div>
+  <div>
+    <h1>{{ p.name }}</h1>
+    <p>{{ p.category }}{% if average %} · ★ {{ average }} ({{ reviews|length }} reviews){% endif %}</p>
+    <p class="big">{% if p.old %}<del>Rs {{ p.old }}</del> <ins>Rs {{ p.price }}</ins>{% else %}Rs {{ p.price }}{% endif %}</p>
+    {% if p.description %}<p class="desc">{{ p.description }}</p>{% endif %}
+    <form method="post" action="{{ url_for('update_cart', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
+      <button class="btn" {{ 'disabled' if p.stock < 1 }}>{{ "Sold out" if p.stock < 1 else "Add to cart" }}</button></form>
+  </div>
+</section>
+<section class="wrap narrow" id="reviews">
+  <h2>Customer reviews</h2>
+  {% for m in get_flashed_messages() %}<p class="error center">{{ m }}</p>{% endfor %}
+  {% for r in reviews %}
+  <article class="review"><b>{{ r.name }}</b> <span class="stars" aria-label="{{ r.rating }} out of 5">{{ "★" * r.rating }}{{ "☆" * (5 - r.rating) }}</span>
+    <small>Verified buyer · {{ r.created[:10] }}</small><p>{{ r.text }}</p></article>
+  {% else %}<p class="center">Abhi koi review nahi.</p>{% endfor %}
+  <h3>Review likhein</h3>
+  <p>Yeh product receive karne wale customers apna order number aur phone de kar review likh sakte hain.</p>
+  <form method="post" action="{{ url_for('reviews.add', pid=p.id) }}" class="checkout"><input type="hidden" name="csrf" value="{{ csrf() }}">
+    <input name="order" placeholder="Order number" inputmode="numeric" required>
+    <input name="phone" placeholder="Order wala phone number" required maxlength="20">
+    <select name="rating" aria-label="Rating" required><option value="">Rating chunein</option>{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ "★" * n }}</option>{% endfor %}</select>
+    <textarea name="text" placeholder="Aap ka review" required maxlength="600"></textarea>
+    <button class="btn">Submit review</button></form>
+</section>
+{% endblock %}

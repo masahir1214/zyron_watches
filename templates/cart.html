@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <section class="wrap narrow"><h2>Your cart</h2>
-{% if order %}<p class="center">Order #{{ order }} mil gaya. Payment delivery par hogi.</p>
+{% if order %}<p class="center">Order #{{ order }} mil gaya. Payment delivery par hogi. Yeh number sambhal kar rakhein, review dene ke liye chahiye hoga.</p>
 {% elif not lines %}<p class="center">Cart khali hai. <a href="/shop">Shopping shuru karein</a></p>
 {% else %}
   {% for p, q in lines %}

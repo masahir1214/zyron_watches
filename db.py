@@ -28,6 +28,10 @@ def init():
             items TEXT, total INTEGER, status TEXT DEFAULT 'New', created TIMESTAMP DEFAULT CURRENT_TIMESTAMP);
         CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT);
         """)
+        con.execute("""CREATE TABLE IF NOT EXISTS reviews(id INTEGER PRIMARY KEY, product INTEGER, order_id INTEGER,
+            name TEXT, rating INTEGER, text TEXT, created TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(product, order_id))""")
+        if "description" not in [c["name"] for c in con.execute("PRAGMA table_info(products)")]:
+            con.execute("ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''")
         if not con.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
             con.executemany("INSERT INTO categories(id,name) VALUES(?,?)", [(1, "Gents"), (2, "Ladies"), (3, "Kids")])
             con.executemany("INSERT INTO products(name,cat,price,old,stock,best) VALUES(?,?,?,?,10,?)", [
