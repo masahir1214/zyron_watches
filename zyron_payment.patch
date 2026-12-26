@@ -1,0 +1,240 @@
+diff --git a/admin.py b/admin.py
+index fe65cb7..88dee57 100644
+--- a/admin.py
++++ b/admin.py
+@@ -67,9 +67,10 @@ def logout():
+ @bp.route("/")
+ @bp.route("/<tab>")
+ def panel(tab="products"):
+-    if tab not in ("products", "categories", "orders", "images", "contact", "reviews"):
++    if tab not in ("products", "categories", "orders", "images", "contact", "reviews", "payment"):
+         abort(404)
+     return render_template("admin.html", tab=tab, statuses=STATUSES,
++        pay={r["key"][4:]: r["value"] for r in query("SELECT * FROM settings WHERE substr(key,1,4)='pay_'")},
+         cats=query("SELECT * FROM categories ORDER BY id"),
+         products=query("SELECT * FROM products ORDER BY id DESC"),
+         orders=query("SELECT * FROM orders ORDER BY id DESC"),
+@@ -177,6 +178,30 @@ def delete_review(rid):
+     query("DELETE FROM reviews WHERE id=?", rid)
+     return back("reviews")
+ 
++@bp.post("/payment")
++def payment():
++    f = {k: request.form.get(k, "").strip()[:80] for k in ("bank_name", "account_title", "account_number", "iban")}
++    f["iban"] = f["iban"].replace(" ", "").upper()
++    f["cod_fee_on"] = "1" if "cod_fee_on" in request.form else "0"
++    fee = request.form.get("cod_fee", 50, type=int)
++    try:
++        if f["iban"] and not (f["iban"].isalnum() and 15 <= len(f["iban"]) <= 34):
++            raise ValueError("Enter a valid IBAN.")
++        if not 0 <= fee <= 10000:
++            raise ValueError("Enter a COD charge between 0 and 10000.")
++        f["cod_fee"] = str(fee)
++        qr = save_image("qr")
++        if qr:
++            f["qr"] = qr
++        for k, v in f.items():
++            query("INSERT OR REPLACE INTO settings VALUES(?,?)", "pay_" + k, v)
++        if "remove_qr" in request.form:
++            query("DELETE FROM settings WHERE key='pay_qr'")
++        flash("Payment settings saved.")
++    except ValueError as e:
++        flash(str(e))
++    return back("payment")
++
+ @bp.post("/images")
+ def images():
+     try:
+diff --git a/app.py b/app.py
+index 2de861d..c621ed0 100644
+--- a/app.py
++++ b/app.py
+@@ -32,7 +32,7 @@ def shared():
+     cats = query("SELECT * FROM categories ORDER BY id")
+     rows = {r["key"]: r["value"] for r in query("SELECT * FROM settings WHERE key != 'seeded'")}
+     contact = {k[8:]: v for k, v in rows.items() if k.startswith("contact_")}
+-    saved = {k: "uploads/" + v for k, v in rows.items() if not k.startswith("contact_")}
++    saved = {k: "uploads/" + v for k, v in rows.items() if not k.startswith(("contact_", "pay_"))}
+     saved.setdefault("logo", "img/zyron logo.jpeg")
+     return dict(categories=[c["name"] for c in cats], cat_images={c["name"]: c["image"] for c in cats},
+                 media=saved, contact=contact, csrf=csrf_token, cart_count=sum(q for _, q in cart_lines()))
+@@ -68,32 +68,47 @@ def update_cart(pid):
+ class SoldOut(Exception):
+     pass
+ 
+-def place_order(customer, lines, total):
++def payment_settings():
++    return {r["key"][4:]: r["value"] for r in query("SELECT * FROM settings WHERE substr(key,1,4)='pay_'")}
++
++def place_order(customer, lines, total, payment, fee, reference):
+     with connect() as con:  # stock aur order ek hi transaction mein
+         for p, q in lines:
+             if not con.execute("UPDATE products SET stock=stock-? WHERE id=? AND stock>=?", (q, p["id"], q)).rowcount:
+                 raise SoldOut(p["name"])
+         items = json.dumps([(p["id"], p["name"], q, p["price"]) for p, q in lines])
+-        return con.execute("INSERT INTO orders(name,phone,address,items,total) VALUES(?,?,?,?,?)",
+-                           (*customer, items, total)).lastrowid
++        return con.execute("INSERT INTO orders(name,phone,address,items,total,payment,fee,reference) VALUES(?,?,?,?,?,?,?,?)",
++                           (*customer, items, total + fee, payment, fee, reference)).lastrowid
+ 
+ @app.route("/cart", methods=["GET", "POST"])
+ def cart():
+     lines = cart_lines()
+     total = sum(p["price"] * q for p, q in lines)  # price sirf server se
+     error = None
++    pay = payment_settings()
++    bank_ready = bool(pay.get("account_number") or pay.get("iban"))
++    cod_fee = int(pay.get("cod_fee", 50)) if pay.get("cod_fee_on", "1") == "1" else 0
++    method = request.form.get("payment", "COD")
++    if method != "Bank" or not bank_ready:
++        method = "COD"
+     if request.method == "POST" and lines:
+         f = [request.form.get(k, "").strip() for k in ("name", "phone", "address")]
++        reference = request.form.get("reference", "").strip()[:60] if method == "Bank" else ""
+         if not all(f):
+             error = "Please enter your name, phone and address."
++        elif method == "Bank" and not reference:
++            error = "Please enter the transaction ID of your payment."
+         else:
+             try:
+-                order = place_order(f, lines, total)
++                fee = cod_fee if method == "COD" else 0
++                order = place_order(f, lines, total, method, fee, reference)
+                 session.pop("cart")
+-                return render_template("cart.html", order=order, lines=[], total=0, cart_count=0)
++                return render_template("cart.html", order=order, method=method, paid=total + fee,
++                                       lines=[], total=0, cart_count=0)
+             except SoldOut as e:
+                 error = f"Not enough stock for {e}. Please check your cart again."
+-    return render_template("cart.html", lines=lines, total=total, error=error)
++    return render_template("cart.html", lines=lines, total=total, error=error,
++                           pay=pay, bank_ready=bank_ready, cod_fee=cod_fee, method=method)
+ 
+ if __name__ == "__main__":
+     app.run()
+diff --git a/db.py b/db.py
+index 2ce639f..061144e 100644
+--- a/db.py
++++ b/db.py
+@@ -32,6 +32,10 @@ def init():
+             name TEXT, rating INTEGER, text TEXT, created TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(product, order_id))""")
+         if "description" not in [c["name"] for c in con.execute("PRAGMA table_info(products)")]:
+             con.execute("ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''")
++        have = [c["name"] for c in con.execute("PRAGMA table_info(orders)")]
++        for column in ("payment TEXT DEFAULT 'COD'", "fee INTEGER DEFAULT 0", "reference TEXT DEFAULT ''"):
++            if column.split()[0] not in have:
++                con.execute("ALTER TABLE orders ADD COLUMN " + column)
+         if not con.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
+             con.executemany("INSERT INTO categories(id,name) VALUES(?,?)", [(1, "Gents"), (2, "Ladies"), (3, "Kids")])
+             con.executemany("INSERT INTO products(name,cat,price,old,stock,best) VALUES(?,?,?,?,10,?)", [
+diff --git a/static/main.js b/static/main.js
+index bc76097..7a37d92 100644
+--- a/static/main.js
++++ b/static/main.js
+@@ -9,3 +9,16 @@ function tick() {
+   timer.textContent = [s / 3600, s / 60 % 60, s % 60].map(n => String(Math.floor(n)).padStart(2, '0')).join(':');
+ }
+ tick(); setInterval(tick, 1000);
++
++const total = document.getElementById('total');
++if (total) {
++  const bank = document.getElementById('bank'), line = document.getElementById('fee-line');
++  const update = () => {
++    const isBank = document.querySelector('[name=payment]:checked').value === 'Bank';
++    total.textContent = Number(total.dataset.base) + (isBank ? 0 : Number(total.dataset.fee));
++    if (line) line.hidden = isBank;
++    if (bank) { bank.hidden = !isBank; bank.querySelector('input').required = isBank; }
++  };
++  document.querySelectorAll('[name=payment]').forEach(r => r.onchange = update);
++  update();
++}
+diff --git a/static/style.css b/static/style.css
+index 2056ecd..d41a135 100644
+--- a/static/style.css
++++ b/static/style.css
+@@ -101,3 +101,8 @@ footer{padding:18px 100px 18px 24px;margin:0}
+ .review{border-bottom:1px solid #eee;padding:14px 0;overflow-wrap:anywhere}.review small{display:block}
+ .stars{color:#b7862c}#reviews h3{margin-top:28px}
+ select,.admin textarea{font:inherit;padding:9px 16px;border:1px solid #ddd;border-radius:12px}
++
++/* Payment options */
++.choice{display:flex;gap:10px;align-items:center}.choice input{width:auto}
++.bank{display:grid;gap:8px;padding:16px;border:1px solid #ddd;border-radius:12px;overflow-wrap:anywhere}
++.bank[hidden]{display:none}.bank img{width:220px;max-width:100%}
+diff --git a/templates/admin.html b/templates/admin.html
+index 83f634b..f3c3fc7 100644
+--- a/templates/admin.html
++++ b/templates/admin.html
+@@ -5,7 +5,7 @@
+ {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
+ <h2>ZYRON admin</h2>
+ {% if tab != "login" %}
+-<nav>{% for t in ["products","categories","orders","images","contact","reviews"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
++<nav>{% for t in ["products","categories","orders","images","contact","reviews","payment"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
+ <a href="/">View store</a><form method="post" action="{{ url_for('admin.logout') }}">{{ token() }}<button>Log out</button></form></nav>
+ {% endif %}
+ {% for m in get_flashed_messages() %}<p class="error">{{ m }}</p>{% endfor %}
+@@ -36,7 +36,7 @@
+ {% endfor %}
+ {% elif tab == "orders" %}
+ {% for o in orders %}
+-<div class="row"><p><b>#{{ o.id }}</b> {{ o.created }} UTC<br>{{ o.name }}, {{ o.phone }}, {{ o.address }}<br>{{ o['items']|items }}. Rs {{ o.total }}</p>
++<div class="row"><p><b>#{{ o.id }}</b> {{ o.created }} UTC<br>{{ o.name }}, {{ o.phone }}, {{ o.address }}<br>{{ o['items']|items }}. Rs {{ o.total }}<br>{{ "Bank transfer, transaction ID: " ~ o.reference if o.payment == "Bank" else "COD" ~ (" (includes Rs " ~ o.fee ~ " charges)" if o.fee else "") }}</p>
+   {% if o.status == "Cancelled" %}<b>Cancelled</b>{% else %}<form method="post" action="{{ url_for('admin.order_status', oid=o.id) }}">{{ token() }}
+   <select name="status">{% for s in statuses %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select><button>Update</button></form>{% endif %}</div>
+ {% else %}<p>No orders yet.</p>{% endfor %}
+@@ -44,6 +44,14 @@
+ {% for r in reviews %}<div class="row"><p><b>{{ r.product_name }}</b>: {{ r.rating }}/5, {{ r.name }}<br>{{ r.text }}</p>
+   <form method="post" action="{{ url_for('admin.delete_review', rid=r.id) }}">{{ token() }}<button>Delete</button></form></div>
+ {% else %}<p>No reviews yet.</p>{% endfor %}
++{% elif tab == "payment" %}
++<form method="post" action="{{ url_for('admin.payment') }}" enctype="multipart/form-data" class="row">{{ token() }}
++  {% for k, t in [("bank_name","Bank name"),("account_title","Account title"),("account_number","Account number"),("iban","IBAN")] %}<label>{{ t }}<input name="{{ k }}" value="{{ pay.get(k, '') }}" maxlength="80"></label>{% endfor %}
++  <label>QR code image<input type="file" name="qr" accept="image/png,image/jpeg,image/webp"></label>
++  {% if pay.get("qr") %}<img src="{{ url_for('static', filename='uploads/' + pay['qr']) }}" alt="Current QR code"><label><input type="checkbox" name="remove_qr"> Remove QR</label>{% endif %}
++  <label><input type="checkbox" name="cod_fee_on" {{ 'checked' if pay.get('cod_fee_on', '1') == '1' }}> Add COD charges</label>
++  <label>COD charge (Rs)<input type="number" name="cod_fee" min="0" max="10000" value="{{ pay.get('cod_fee', 50) }}"></label>
++  <button>Save</button></form>
+ {% elif tab == "contact" %}
+ <form method="post" action="{{ url_for('admin.contact') }}" class="row">{{ token() }}
+   {% for k, t, h in [("whatsapp","WhatsApp number","03001234567"),("instagram","Instagram link","https://instagram.com/..."),("facebook","Facebook link","https://facebook.com/..."),("email","Email","name@example.com")] %}<label>{{ t }}<input name="{{ k }}" value="{{ contact.get(k, '') }}" placeholder="{{ h }}"></label>{% endfor %}<button>Save</button></form>
+diff --git a/templates/cart.html b/templates/cart.html
+index d92a428..f8cfc07 100644
+--- a/templates/cart.html
++++ b/templates/cart.html
+@@ -1,7 +1,7 @@
+ {% extends "base.html" %}
+ {% block body %}
+ <section class="wrap narrow"><h2>Your cart</h2>
+-{% if order %}<p class="center">Order #{{ order }} has been received. Pay on delivery.</p>
++{% if order %}<p class="center">Order #{{ order }} has been received. Total: Rs {{ paid }}. {{ "We will confirm your bank payment." if method == "Bank" else "Pay on delivery." }}</p>
+ {% elif not lines %}<p class="center">Your cart is empty. <a href="/shop">Start shopping</a></p>
+ {% else %}
+   {% for p, q in lines %}
+@@ -10,13 +10,24 @@
+       <button name="step" value="-1" aria-label="Decrease">−</button> {{ q }} <button name="step" value="1" aria-label="Increase">+</button></form>
+     <b>Rs {{ p.price * q }}</b></div>
+   {% endfor %}
+-  <p class="total">Total: Rs {{ total }}</p>
++  <p class="total">{% if cod_fee %}<span id="fee-line" {{ 'hidden' if method == 'Bank' }}>COD charges: Rs {{ cod_fee }}<br></span>{% endif %}
++    Total: Rs <span id="total" data-base="{{ total }}" data-fee="{{ cod_fee }}">{{ total + (cod_fee if method == 'COD' else 0) }}</span></p>
+   {% if error %}<p class="error">{{ error }}</p>{% endif %}
+   <form method="post" class="checkout"><input type="hidden" name="csrf" value="{{ csrf() }}">
+     <input name="name" placeholder="Full name" required maxlength="80">
+     <input name="phone" placeholder="Phone" required maxlength="20">
+     <textarea name="address" placeholder="Address" required maxlength="300"></textarea>
+-    <button class="btn">Place order (COD)</button></form>
++    <label class="choice"><input type="radio" name="payment" value="COD" {{ 'checked' if method == 'COD' }}> Cash on delivery{% if cod_fee %} (+ Rs {{ cod_fee }}){% endif %}</label>
++    {% if bank_ready %}
++    <label class="choice"><input type="radio" name="payment" value="Bank" {{ 'checked' if method == 'Bank' }}> Advance bank payment</label>
++    <div id="bank" class="bank">
++      <p>Transfer the total amount, then enter the transaction ID.</p>
++      {% for k, label in [("bank_name","Bank"),("account_title","Account title"),("account_number","Account number"),("iban","IBAN")] %}{% if pay.get(k) %}<p>{{ label }}: <b>{{ pay[k] }}</b></p>{% endif %}{% endfor %}
++      {% if pay.get("qr") %}<img src="{{ url_for('static', filename='uploads/' + pay['qr']) }}" alt="Payment QR code">{% endif %}
++      <input name="reference" placeholder="Transaction ID" maxlength="60">
++    </div>
++    {% endif %}
++    <button class="btn">Place order</button></form>
+ {% endif %}
+ </section>
+ {% endblock %}

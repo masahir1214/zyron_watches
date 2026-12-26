@@ -5,7 +5,7 @@
 {% macro token() %}<input type="hidden" name="csrf" value="{{ csrf() }}">{% endmacro %}
 <h2>ZYRON admin</h2>
 {% if tab != "login" %}
-<nav>{% for t in ["products","categories","orders","images","contact","reviews"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
+<nav>{% for t in ["products","categories","orders","images","contact","reviews","payment"] %}<a href="{{ url_for('admin.panel', tab=t) }}">{{ t|title }}</a>{% endfor %}
 <a href="/">View store</a><form method="post" action="{{ url_for('admin.logout') }}">{{ token() }}<button>Log out</button></form></nav>
 {% endif %}
 {% for m in get_flashed_messages() %}<p class="error">{{ m }}</p>{% endfor %}
@@ -36,14 +36,22 @@
 {% endfor %}
 {% elif tab == "orders" %}
 {% for o in orders %}
-<div class="row"><p><b>#{{ o.id }}</b> {{ o.created }} UTC<br>{{ o.name }}, {{ o.phone }}, {{ o.address }}<br>{{ o['items']|items }}. Rs {{ o.total }}</p>
+<div class="row"><p><b>#{{ o.id }}</b> {{ o.created }} UTC<br>{{ o.name }}, {{ o.phone }}, {{ o.address }}<br>{{ o['items']|items }}. Rs {{ o.total }}<br>{{ "Bank transfer, transaction ID: " ~ o.reference if o.payment == "Bank" else "COD" ~ (" (includes Rs " ~ o.fee ~ " charges)" if o.fee else "") }}</p>
   {% if o.status == "Cancelled" %}<b>Cancelled</b>{% else %}<form method="post" action="{{ url_for('admin.order_status', oid=o.id) }}">{{ token() }}
   <select name="status">{% for s in statuses %}<option {{ 'selected' if s == o.status }}>{{ s }}</option>{% endfor %}</select><button>Update</button></form>{% endif %}</div>
-{% else %}<p>Abhi koi order nahi.</p>{% endfor %}
+{% else %}<p>No orders yet.</p>{% endfor %}
 {% elif tab == "reviews" %}
-{% for r in reviews %}<div class="row"><p><b>{{ r.product_name }}</b>: {{ r.rating }}/5, {{ r.name }} (order #{{ r.order_id }})<br>{{ r.text }}</p>
+{% for r in reviews %}<div class="row"><p><b>{{ r.product_name }}</b>: {{ r.rating }}/5, {{ r.name }}<br>{{ r.text }}</p>
   <form method="post" action="{{ url_for('admin.delete_review', rid=r.id) }}">{{ token() }}<button>Delete</button></form></div>
-{% else %}<p>Abhi koi review nahi.</p>{% endfor %}
+{% else %}<p>No reviews yet.</p>{% endfor %}
+{% elif tab == "payment" %}
+<form method="post" action="{{ url_for('admin.payment') }}" enctype="multipart/form-data" class="row">{{ token() }}
+  {% for k, t in [("bank_name","Bank name"),("account_title","Account title"),("account_number","Account number"),("iban","IBAN")] %}<label>{{ t }}<input name="{{ k }}" value="{{ pay.get(k, '') }}" maxlength="80"></label>{% endfor %}
+  <label>QR code image<input type="file" name="qr" accept="image/png,image/jpeg,image/webp"></label>
+  {% if pay.get("qr") %}<img src="{{ url_for('static', filename='uploads/' + pay['qr']) }}" alt="Current QR code"><label><input type="checkbox" name="remove_qr"> Remove QR</label>{% endif %}
+  <label><input type="checkbox" name="cod_fee_on" {{ 'checked' if pay.get('cod_fee_on', '1') == '1' }}> Add COD charges</label>
+  <label>COD charge (Rs)<input type="number" name="cod_fee" min="0" max="10000" value="{{ pay.get('cod_fee', 50) }}"></label>
+  <button>Save</button></form>
 {% elif tab == "contact" %}
 <form method="post" action="{{ url_for('admin.contact') }}" class="row">{{ token() }}
   {% for k, t, h in [("whatsapp","WhatsApp number","03001234567"),("instagram","Instagram link","https://instagram.com/..."),("facebook","Facebook link","https://facebook.com/..."),("email","Email","name@example.com")] %}<label>{{ t }}<input name="{{ k }}" value="{{ contact.get(k, '') }}" placeholder="{{ h }}"></label>{% endfor %}<button>Save</button></form>

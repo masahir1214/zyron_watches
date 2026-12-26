@@ -31,7 +31,7 @@ def save_image(field):
     ext = ("png" if head.startswith(b"\x89PNG") else "jpg" if head.startswith(b"\xff\xd8\xff")
            else "webp" if head[:4] == b"RIFF" and head[8:] == b"WEBP" else None)
     if not ext:
-        raise ValueError("Sirf PNG, JPG ya WEBP image upload karein.")
+        raise ValueError("Only PNG, JPG or WEBP images are allowed.")
     os.makedirs(UPLOADS, exist_ok=True)
     name = f"{uuid.uuid4().hex}.{ext}"
     f.save(os.path.join(UPLOADS, name))
@@ -49,14 +49,14 @@ def login():
         ip = request.remote_addr
         recent = [t for t in fails.get(ip, []) if time.time() - t < 300]
         if len(recent) >= 5:
-            flash("Bohat zyada koshishein. 5 minute baad try karein.")
+            flash("Too many attempts. Try again in 5 minutes.")
         elif password and hmac.compare_digest(request.form.get("password", "").encode(), password.encode()):
             session.clear()
             session["admin"] = True
             return redirect(url_for("admin.panel"))
         else:
             fails[ip] = recent + [time.time()]
-            flash("Password ghalat hai." if password else "ADMIN_PASSWORD env ya ADMIN_PASSWORD.txt set nahi hai.")
+            flash("Wrong password." if password else "ADMIN_PASSWORD or ADMIN_PASSWORD.txt is not set.")
     return render_template("admin.html", tab="login")
 
 @bp.post("/logout")
@@ -67,9 +67,10 @@ def logout():
 @bp.route("/")
 @bp.route("/<tab>")
 def panel(tab="products"):
-    if tab not in ("products", "categories", "orders", "images", "contact", "reviews"):
+    if tab not in ("products", "categories", "orders", "images", "contact", "reviews", "payment"):
         abort(404)
     return render_template("admin.html", tab=tab, statuses=STATUSES,
+        pay={r["key"][4:]: r["value"] for r in query("SELECT * FROM settings WHERE substr(key,1,4)='pay_'")},
         cats=query("SELECT * FROM categories ORDER BY id"),
         products=query("SELECT * FROM products ORDER BY id DESC"),
         orders=query("SELECT * FROM orders ORDER BY id DESC"),
@@ -86,7 +87,7 @@ def product():
         price, stock, cat = int(f["price"]), int(f["stock"]), int(f["cat"])
         old = int(f["old"]) if f.get("old") else None
         if not name or price <= 0 or stock < 0 or (old and old <= price):
-            raise ValueError("Check karein: price 0 se zyada, old price naye se zyada.")
+            raise ValueError("Price must be above 0 and old price must be higher than the new price.")
         image = save_image("image")
         values = (name, cat, price, old, stock, int("best" in f), f.get("description", "").strip()[:2000])
         with connect() as con:
@@ -96,7 +97,7 @@ def product():
             else:
                 con.execute("INSERT INTO products(name,cat,price,old,stock,best,description,image) VALUES(?,?,?,?,?,?,?,?)",
                             (*values, image))
-        flash("Product save ho gaya.")
+        flash("Product saved.")
     except (ValueError, KeyError) as e:
         flash(str(e))
     return back("products")
@@ -112,23 +113,23 @@ def category():
     name, cid = request.form.get("name", "").strip(), request.form.get("id")
     try:
         if not name:
-            raise ValueError("Category ka naam likhein.")
+            raise ValueError("Please enter a category name.")
         image = save_image("image")
         if cid:
             query("UPDATE categories SET name=?, image=COALESCE(?,image) WHERE id=?", name, image, cid)
         else:
             query("INSERT INTO categories(name,image) VALUES(?,?)", name, image)
-        flash("Category save ho gayi.")
+        flash("Category saved.")
     except ValueError as e:
         flash(str(e))
     except sqlite3.IntegrityError:
-        flash("Yeh category pehle se hai.")
+        flash("This category already exists.")
     return back("categories")
 
 @bp.post("/category/<int:cid>/delete")
 def delete_category(cid):
     if query("SELECT 1 FROM products WHERE cat=?", cid):
-        flash("Pehle is category ke products delete ya move karein.")
+        flash("Delete or move the products in this category first.")
     else:
         query("DELETE FROM categories WHERE id=?", cid)
     return back("categories")
@@ -161,21 +162,45 @@ def contact():
         number = "92" + number[1:]
     f["whatsapp"] = number
     if number and not 11 <= len(number) <= 15:
-        flash("WhatsApp number poora likhein, maslan 03001234567.")
+        flash("Enter the full WhatsApp number, for example 03001234567.")
     elif any(f[k] and not f[k].startswith("https://") for k in ("instagram", "facebook")):
-        flash("Instagram aur Facebook ka poora link likhein (https:// se).")
+        flash("Enter full Instagram and Facebook links starting with https://.")
     elif f["email"] and "@" not in f["email"]:
-        flash("Email sahi likhein.")
+        flash("Enter a valid email.")
     else:
         for k, v in f.items():
             query("INSERT OR REPLACE INTO settings VALUES(?,?)", "contact_" + k, v)
-        flash("Contact details save ho gayin.")
+        flash("Contact details saved.")
     return back("contact")
 
 @bp.post("/review/<int:rid>/delete")
 def delete_review(rid):
     query("DELETE FROM reviews WHERE id=?", rid)
     return back("reviews")
+
+@bp.post("/payment")
+def payment():
+    f = {k: request.form.get(k, "").strip()[:80] for k in ("bank_name", "account_title", "account_number", "iban")}
+    f["iban"] = f["iban"].replace(" ", "").upper()
+    f["cod_fee_on"] = "1" if "cod_fee_on" in request.form else "0"
+    fee = request.form.get("cod_fee", 50, type=int)
+    try:
+        if f["iban"] and not (f["iban"].isalnum() and 15 <= len(f["iban"]) <= 34):
+            raise ValueError("Enter a valid IBAN.")
+        if not 0 <= fee <= 10000:
+            raise ValueError("Enter a COD charge between 0 and 10000.")
+        f["cod_fee"] = str(fee)
+        qr = save_image("qr")
+        if qr:
+            f["qr"] = qr
+        for k, v in f.items():
+            query("INSERT OR REPLACE INTO settings VALUES(?,?)", "pay_" + k, v)
+        if "remove_qr" in request.form:
+            query("DELETE FROM settings WHERE key='pay_qr'")
+        flash("Payment settings saved.")
+    except ValueError as e:
+        flash(str(e))
+    return back("payment")
 
 @bp.post("/images")
 def images():
@@ -184,7 +209,7 @@ def images():
             name = save_image(key)
             if name:
                 query("INSERT OR REPLACE INTO settings VALUES(?,?)", key, name)
-        flash("Images save ho gayin.")
+        flash("Images saved.")
     except ValueError as e:
         flash(str(e))
     return back("images")

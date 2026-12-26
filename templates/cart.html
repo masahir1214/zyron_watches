@@ -1,22 +1,33 @@
 {% extends "base.html" %}
 {% block body %}
 <section class="wrap narrow"><h2>Your cart</h2>
-{% if order %}<p class="center">Order #{{ order }} mil gaya. Payment delivery par hogi. Yeh number sambhal kar rakhein, review dene ke liye chahiye hoga.</p>
-{% elif not lines %}<p class="center">Cart khali hai. <a href="/shop">Shopping shuru karein</a></p>
+{% if order %}<p class="center">Order #{{ order }} has been received. Total: Rs {{ paid }}. {{ "We will confirm your bank payment." if method == "Bank" else "Pay on delivery." }}</p>
+{% elif not lines %}<p class="center">Your cart is empty. <a href="/shop">Start shopping</a></p>
 {% else %}
   {% for p, q in lines %}
   <div class="line"><span>{{ p.name }}</span>
     <form method="post" action="{{ url_for('update_cart', pid=p.id) }}"><input type="hidden" name="csrf" value="{{ csrf() }}">
-      <button name="step" value="-1" aria-label="Kam karein">−</button> {{ q }} <button name="step" value="1" aria-label="Zyada karein">+</button></form>
+      <button name="step" value="-1" aria-label="Decrease">−</button> {{ q }} <button name="step" value="1" aria-label="Increase">+</button></form>
     <b>Rs {{ p.price * q }}</b></div>
   {% endfor %}
-  <p class="total">Total: Rs {{ total }}</p>
+  <p class="total">{% if cod_fee %}<span id="fee-line" {{ 'hidden' if method == 'Bank' }}>COD charges: Rs {{ cod_fee }}<br></span>{% endif %}
+    Total: Rs <span id="total" data-base="{{ total }}" data-fee="{{ cod_fee }}">{{ total + (cod_fee if method == 'COD' else 0) }}</span></p>
   {% if error %}<p class="error">{{ error }}</p>{% endif %}
   <form method="post" class="checkout"><input type="hidden" name="csrf" value="{{ csrf() }}">
     <input name="name" placeholder="Full name" required maxlength="80">
     <input name="phone" placeholder="Phone" required maxlength="20">
     <textarea name="address" placeholder="Address" required maxlength="300"></textarea>
-    <button class="btn">Place order (COD)</button></form>
+    <label class="choice"><input type="radio" name="payment" value="COD" {{ 'checked' if method == 'COD' }}> Cash on delivery{% if cod_fee %} (+ Rs {{ cod_fee }}){% endif %}</label>
+    {% if bank_ready %}
+    <label class="choice"><input type="radio" name="payment" value="Bank" {{ 'checked' if method == 'Bank' }}> Advance bank payment</label>
+    <div id="bank" class="bank">
+      <p>Transfer the total amount, then enter the transaction ID.</p>
+      {% for k, label in [("bank_name","Bank"),("account_title","Account title"),("account_number","Account number"),("iban","IBAN")] %}{% if pay.get(k) %}<p>{{ label }}: <b>{{ pay[k] }}</b></p>{% endif %}{% endfor %}
+      {% if pay.get("qr") %}<img src="{{ url_for('static', filename='uploads/' + pay['qr']) }}" alt="Payment QR code">{% endif %}
+      <input name="reference" placeholder="Transaction ID" maxlength="60">
+    </div>
+    {% endif %}
+    <button class="btn">Place order</button></form>
 {% endif %}
 </section>
 {% endblock %}

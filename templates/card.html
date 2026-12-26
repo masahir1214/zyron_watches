@@ -2,7 +2,7 @@
 <article class="card">
   <div class="pic c{{ p.id % 4 }}" {% if p.image %}style="background-image:url('{{ url_for('static', filename='uploads/' + p.image) }}')"{% endif %}>
     {% if p.old %}<span class="off">-{{ ((1 - p.price / p.old) * 100)|round|int }}%</span>{% endif %}
-    <a class="open" href="{{ url_for('reviews.product', pid=p.id) }}" aria-label="{{ p.name }} ki details"></a>
+    <a class="open" href="{{ url_for('reviews.product', pid=p.id) }}" aria-label="View {{ p.name }} details"></a>
     <form method="post" action="{{ url_for('update_cart', pid=p.id) }}">
       <input type="hidden" name="csrf" value="{{ csrf() }}"><button {{ 'disabled' if p.stock < 1 }}>{{ "Sold out" if p.stock < 1 else "Add to cart" }}</button>
     </form>

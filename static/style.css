@@ -101,3 +101,8 @@ footer{padding:18px 100px 18px 24px;margin:0}
 .review{border-bottom:1px solid #eee;padding:14px 0;overflow-wrap:anywhere}.review small{display:block}
 .stars{color:#b7862c}#reviews h3{margin-top:28px}
 select,.admin textarea{font:inherit;padding:9px 16px;border:1px solid #ddd;border-radius:12px}
+
+/* Payment options */
+.choice{display:flex;gap:10px;align-items:center}.choice input{width:auto}
+.bank{display:grid;gap:8px;padding:16px;border:1px solid #ddd;border-radius:12px;overflow-wrap:anywhere}
+.bank[hidden]{display:none}.bank img{width:220px;max-width:100%}

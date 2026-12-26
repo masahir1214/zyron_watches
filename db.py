@@ -32,6 +32,10 @@ def init():
             name TEXT, rating INTEGER, text TEXT, created TIMESTAMP DEFAULT CURRENT_TIMESTAMP, UNIQUE(product, order_id))""")
         if "description" not in [c["name"] for c in con.execute("PRAGMA table_info(products)")]:
             con.execute("ALTER TABLE products ADD COLUMN description TEXT DEFAULT ''")
+        have = [c["name"] for c in con.execute("PRAGMA table_info(orders)")]
+        for column in ("payment TEXT DEFAULT 'COD'", "fee INTEGER DEFAULT 0", "reference TEXT DEFAULT ''"):
+            if column.split()[0] not in have:
+                con.execute("ALTER TABLE orders ADD COLUMN " + column)
         if not con.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
             con.executemany("INSERT INTO categories(id,name) VALUES(?,?)", [(1, "Gents"), (2, "Ladies"), (3, "Kids")])
             con.executemany("INSERT INTO products(name,cat,price,old,stock,best) VALUES(?,?,?,?,10,?)", [
