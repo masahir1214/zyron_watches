@@ -5,3 +5,4 @@ static/uploads/
 ADMIN_PASSWORD.txt
 secret_key.txt
 *.patch
+database.txt
