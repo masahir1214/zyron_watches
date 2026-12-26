@@ -3,3 +3,5 @@ __pycache__/
 store.db
 static/uploads/
 ADMIN_PASSWORD.txt
+secret_key.txt
+*.patch

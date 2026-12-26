@@ -1,10 +1,9 @@
 import os, time, uuid
 from PIL import Image, ImageOps
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
-from db import ROOT, query
+from db import ROOT, query, recent, record
 
 bp = Blueprint("reviews", __name__)
-tries = {}  # ip -> review koshishon ke times
 
 UPLOADS = os.path.join(ROOT, "static", "uploads")
 
@@ -31,7 +30,7 @@ def get_product(pid):
 
 @bp.route("/product/<int:pid>")
 def product(pid):
-    items = query("SELECT * FROM reviews WHERE product=? ORDER BY id DESC", pid)
+    items = query("SELECT * FROM reviews WHERE product=? AND approved=1 ORDER BY id DESC", pid)
     average = round(sum(r["rating"] for r in items) / len(items), 1) if items else None
     return render_template("product.html", p=get_product(pid), reviews=items, average=average)
 
@@ -39,10 +38,9 @@ def product(pid):
 def add(pid):
     get_product(pid)
     done = redirect(url_for("reviews.product", pid=pid, _anchor="reviews"))
-    ip = request.remote_addr
-    tries[ip] = [t for t in tries.get(ip, []) if time.time() - t < 600] + [time.time()]
-    if len(tries[ip]) > 8:
-        flash("Too many attempts. Please try again later.")
+    ip_key = f"review:{request.remote_addr}"
+    if recent(ip_key, 3600) >= 3 or query("SELECT COUNT(*) FROM reviews WHERE approved=0")[0][0] >= 200:
+        flash("Too many reviews right now. Please try again later.")
         return done
     name = request.form.get("name", "").strip()[:30]
     text = request.form.get("text", "").strip()[:600]
@@ -56,5 +54,6 @@ def add(pid):
         flash(str(e))
         return done
     query("INSERT INTO reviews(product,name,rating,text,image) VALUES(?,?,?,?,?)", pid, name, rating, text, image)
-    flash("Thank you! Your review has been posted.")
+    record(ip_key)
+    flash("Thank you! Your review will appear after approval.")
     return done

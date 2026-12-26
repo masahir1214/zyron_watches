@@ -43,6 +43,7 @@
 {% elif tab == "reviews" %}
 {% for r in reviews %}<div class="row"><p><b>{{ r.product_name }}</b>: {{ r.rating }}/5, {{ r.name }}<br>{{ r.text }}</p>
   {% if r.image %}<a href="{{ url_for('static', filename='uploads/' + r.image) }}" target="_blank"><img src="{{ url_for('static', filename='uploads/' + r.image) }}" alt="Review photo"></a>{% endif %}
+  {% if r.approved %}<b>Approved</b>{% else %}<form method="post" action="{{ url_for('admin.approve_review', rid=r.id) }}">{{ token() }}<button>Approve</button></form>{% endif %}
   <form method="post" action="{{ url_for('admin.delete_review', rid=r.id) }}">{{ token() }}<button>Delete</button></form></div>
 {% else %}<p>No reviews yet.</p>{% endfor %}
 {% elif tab == "payment" %}

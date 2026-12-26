@@ -1,4 +1,4 @@
-import os, sqlite3
+import os, sqlite3, time
 from contextlib import contextmanager
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
@@ -17,6 +17,15 @@ def connect():
 def query(sql, *args):
     with connect() as con:
         return con.execute(sql, args).fetchall()
+
+def recent(key, window):
+    """How many times this key was recorded in the last `window` seconds (shared by all workers)."""
+    return query("SELECT COUNT(*) FROM attempts WHERE key=? AND at>?", key, time.time() - window)[0][0]
+
+def record(key):
+    with connect() as con:
+        con.execute("DELETE FROM attempts WHERE at<?", (time.time() - 86400,))
+        con.execute("INSERT INTO attempts VALUES(?,?)", (key, time.time()))
 
 def init():
     with connect() as con:
@@ -38,6 +47,9 @@ def init():
                 con.execute("ALTER TABLE orders ADD COLUMN " + column)
         if "image" not in [c["name"] for c in con.execute("PRAGMA table_info(reviews)")]:
             con.execute("ALTER TABLE reviews ADD COLUMN image TEXT")
+        con.execute("CREATE TABLE IF NOT EXISTS attempts(key TEXT, at REAL)")
+        if "approved" not in [c["name"] for c in con.execute("PRAGMA table_info(reviews)")]:
+            con.execute("ALTER TABLE reviews ADD COLUMN approved INTEGER DEFAULT 0")
         if not con.execute("SELECT 1 FROM settings WHERE key='seeded'").fetchone():
             con.executemany("INSERT INTO categories(id,name) VALUES(?,?)", [(1, "Gents"), (2, "Ladies"), (3, "Kids")])
             con.executemany("INSERT INTO products(name,cat,price,old,stock,best) VALUES(?,?,?,?,10,?)", [

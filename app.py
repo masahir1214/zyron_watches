@@ -1,13 +1,37 @@
-import json, os, secrets
+import hmac, json, os, re, secrets
+from werkzeug.middleware.proxy_fix import ProxyFix
 from flask import Flask, abort, redirect, render_template, request, session, url_for
 import admin
 import reviews
-from db import connect, init, query
+from db import ROOT, connect, init, query, recent, record
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY") or secrets.token_hex(32)
+def secret_key():
+    """SECRET_KEY env, otherwise a random key saved once in secret_key.txt."""
+    if os.environ.get("SECRET_KEY"):
+        return os.environ["SECRET_KEY"]
+    path = os.path.join(ROOT, "secret_key.txt")
+    try:
+        with open(path, "x") as f:
+            f.write(secrets.token_hex(32))
+    except FileExistsError:
+        pass
+    with open(path) as f:
+        key = f.read().strip()
+    if len(key) < 32:
+        raise RuntimeError("secret_key.txt is invalid. Delete it and restart.")
+    return key
 
-app.config.update(MAX_CONTENT_LENGTH=10 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Lax")
+app.secret_key = secret_key()
+# Set TRUSTED_PROXIES=1 only when the app is behind a reverse proxy.
+proxies = int(os.environ.get("TRUSTED_PROXIES", 0))
+if proxies:
+    app.wsgi_app = ProxyFix(app.wsgi_app, x_for=proxies, x_proto=proxies)
+
+MAX_PER_ITEM, MAX_UNITS = 3, 5
+
+app.config.update(MAX_CONTENT_LENGTH=10 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Lax",
+                  SESSION_COOKIE_SECURE=os.environ.get("HTTPS") == "1")
 init()
 app.register_blueprint(admin.bp)
 app.register_blueprint(reviews.bp)
@@ -19,8 +43,17 @@ def csrf_token():
 
 @app.before_request
 def check_csrf():
-    if request.method == "POST" and request.form.get("csrf") != session.get("csrf", ""):
-        abort(400)
+    if request.method == "POST":
+        token, sent = session.get("csrf"), request.form.get("csrf", "")
+        if not token or not hmac.compare_digest(token.encode(), sent.encode()):
+            abort(400)
+
+@app.after_request
+def security_headers(response):
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["Referrer-Policy"] = "same-origin"
+    return response
 
 def cart_lines():
     found = {str(p["id"]): p for p in query(SELECT)}
@@ -57,7 +90,8 @@ def update_cart(pid):
         abort(404)
     cart = session.get("cart", {})
     qty = cart.get(str(pid), 0) + request.form.get("step", 1, type=int)
-    qty = min(qty, 20, rows[0]["stock"])
+    others = sum(q for i, q in cart.items() if i != str(pid))
+    qty = min(qty, MAX_PER_ITEM, MAX_UNITS - others, rows[0]["stock"])
     if qty > 0:
         cart[str(pid)] = qty
     else:
@@ -94,14 +128,29 @@ def cart():
     if request.method == "POST" and lines:
         f = [request.form.get(k, "").strip() for k in ("name", "phone", "address")]
         reference = request.form.get("reference", "").strip()[:60] if method == "Bank" else ""
+        phone = re.sub(r"[\s\-()]", "", f[1])
+        match = re.fullmatch(r"(?:\+92|0092|92|0)(3[0-9]{9})", phone)
+        if match:
+            f[1] = "0" + match.group(1)
+        ip_key = f"order:{request.remote_addr}"
         if not all(f):
             error = "Please enter your name, phone and address."
+        elif len(f[0]) < 3 or len(f[0]) > 80 or len(f[2]) < 10 or len(f[2]) > 300:
+            error = "Please enter your full name and complete address."
+        elif not match:
+            error = "Please enter a valid mobile number, for example 03001234567."
+        elif any(q > MAX_PER_ITEM for _, q in lines) or sum(q for _, q in lines) > MAX_UNITS:
+            error = f"Limit: {MAX_PER_ITEM} of one watch and {MAX_UNITS} in total per order."
+        elif recent(ip_key, 3600) >= 5 or query(
+                "SELECT COUNT(*) FROM orders WHERE phone=? AND status='New'", f[1])[0][0] >= 2:
+            error = "You already have recent orders. Please contact us on WhatsApp."
         elif method == "Bank" and not reference:
             error = "Please enter the transaction ID of your payment."
         else:
             try:
                 fee = cod_fee if method == "COD" else 0
                 order = place_order(f, lines, total, method, fee, reference)
+                record(ip_key)
                 session.pop("cart")
                 return render_template("cart.html", order=order, method=method, paid=total + fee,
                                        lines=[], total=0, cart_count=0)

@@ -1,11 +1,10 @@
-import hmac, json, os, sqlite3, time, uuid
+import hmac, json, os, sqlite3, uuid
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
-from db import ROOT, connect, query
+from db import ROOT, connect, query, recent, record
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
 UPLOADS = os.path.join(ROOT, "static", "uploads")
 STATUSES = ["New", "Shipped", "Delivered", "Cancelled"]
-fails = {}  # ip -> ghalat login ke times
 
 def admin_password():
     """Pehle env variable, warna ADMIN_PASSWORD.txt (project folder mein)."""
@@ -54,16 +53,15 @@ def guard():
 def login():
     password = admin_password()
     if request.method == "POST":
-        ip = request.remote_addr
-        recent = [t for t in fails.get(ip, []) if time.time() - t < 300]
-        if len(recent) >= 5:
+        key = f"login:{request.remote_addr}"
+        if recent(key, 300) >= 5:
             flash("Too many attempts. Try again in 5 minutes.")
         elif password and hmac.compare_digest(request.form.get("password", "").encode(), password.encode()):
             session.clear()
             session["admin"] = True
             return redirect(url_for("admin.panel"))
         else:
-            fails[ip] = recent + [time.time()]
+            record(key)
             flash("Wrong password." if password else "ADMIN_PASSWORD or ADMIN_PASSWORD.txt is not set.")
     return render_template("admin.html", tab="login")
 
@@ -180,6 +178,11 @@ def contact():
             query("INSERT OR REPLACE INTO settings VALUES(?,?)", "contact_" + k, v)
         flash("Contact details saved.")
     return back("contact")
+
+@bp.post("/review/<int:rid>/approve")
+def approve_review(rid):
+    query("UPDATE reviews SET approved=1 WHERE id=?", rid)
+    return back("reviews")
 
 @bp.post("/review/<int:rid>/delete")
 def delete_review(rid):
