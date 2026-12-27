@@ -1,16 +1,10 @@
-# Chalane ka tareeqa
+# ZYRON Watches
 
-    pip install -r requirements.txt
-    python app.py
+Flask store with Supabase (Postgres and Storage), deployed on Vercel.
 
-Phir http://127.0.0.1:5000 kholein. Orders orders.db mein save hote hain.
-Live par SECRET_KEY env variable set karein.
+1. Supabase: create a project and a **public** Storage bucket named `uploads`.
+2. Copy `.env.example` to `.env` and fill it in. Use the Transaction pooler connection string.
+3. Local: `pip install -r requirements.txt`, then `python app.py`.
+4. Vercel: import the repo and add the same variables plus `HTTPS=1` and `TRUSTED_PROXIES=1`.
 
-## Admin panel
-
-ADMIN_PASSWORD aur SECRET_KEY set karke app chalayein, phir /admin kholein.
-
-    Windows PowerShell:  $env:ADMIN_PASSWORD="apna-password"; python app.py
-    Linux/Mac:           ADMIN_PASSWORD="apna-password" python app.py
-
-Local par env ki jagah ADMIN_PASSWORD.txt (sirf password likhein) bhi rakh sakte hain. Ise commit na karein.
+Tables are created automatically on first start. Admin panel: `/admin`.

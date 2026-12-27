@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block body %}
 <section class="wrap detail">
-  <div class="pic c{{ p.id % 4 }}" {% if p.image %}style="background-image:url('{{ url_for('static', filename='uploads/' + p.image) }}')"{% endif %}></div>
+  <div class="pic c{{ p.id % 4 }}" {% if p.image %}style="background-image:url('{{ upload_url(p.image) }}')"{% endif %}></div>
   <div>
     <h1>{{ p.name }}</h1>
     <p>{{ p.category }}{% if average %} · ★ {{ average }} ({{ reviews|length }} reviews){% endif %}</p>
@@ -17,7 +17,7 @@
   {% for r in reviews %}
   <article class="review"><b>{{ r.name }}</b> <span class="stars" aria-label="{{ r.rating }} out of 5">{{ "★" * r.rating }}{{ "☆" * (5 - r.rating) }}</span>
     <small>{{ r.created[:10] }}</small><p>{{ r.text }}</p>
-    {% if r.image %}{% set src = url_for('static', filename='uploads/' + r.image) %}<a href="{{ src }}" target="_blank" rel="noopener"><img src="{{ src }}" alt="Photo from {{ r.name }}" loading="lazy"></a>{% endif %}</article>
+    {% if r.image %}{% set src = upload_url(r.image) %}<a href="{{ src }}" target="_blank" rel="noopener"><img src="{{ src }}" alt="Photo from {{ r.name }}" loading="lazy"></a>{% endif %}</article>
   {% else %}<p class="center">No reviews yet.</p>{% endfor %}
   <h3>Write a review</h3>
   <p>Share your experience with this watch.</p>
@@ -25,7 +25,7 @@
     <input name="name" placeholder="Your name" required maxlength="30">
     <select name="rating" aria-label="Rating" required><option value="">Choose a rating</option>{% for n in [5,4,3,2,1] %}<option value="{{ n }}">{{ "★" * n }}</option>{% endfor %}</select>
     <textarea name="text" placeholder="Your review" required maxlength="600"></textarea>
-    <label>Add a photo (optional, max 10 MB)<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
+    <label>Add a photo (optional, max 4 MB)<input type="file" name="photo" accept="image/png,image/jpeg,image/webp"></label>
     <button class="btn">Submit review</button></form>
 </section>
 {% endblock %}

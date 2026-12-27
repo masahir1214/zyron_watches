@@ -1,11 +1,10 @@
-import os, time, uuid
+import io
 from PIL import Image, ImageOps
 from flask import Blueprint, abort, flash, redirect, render_template, request, url_for
-from db import ROOT, query, recent, record
+from db import query, recent, record
+import storage
 
 bp = Blueprint("reviews", __name__)
-
-UPLOADS = os.path.join(ROOT, "static", "uploads")
 
 def save_photo(f):
     """Re-encode the photo: rejects non-images and drops metadata such as GPS location."""
@@ -19,10 +18,9 @@ def save_photo(f):
     except (OSError, ValueError, SyntaxError, Image.DecompressionBombError):
         raise ValueError("Please upload a JPG, PNG or WEBP photo.")
     img.thumbnail((1200, 1200))
-    os.makedirs(UPLOADS, exist_ok=True)
-    name = f"{uuid.uuid4().hex}.jpg"
-    img.save(os.path.join(UPLOADS, name), "JPEG", quality=85)
-    return name
+    out = io.BytesIO()
+    img.save(out, "JPEG", quality=85)
+    return storage.upload(out.getvalue(), "jpg")
 
 def get_product(pid):
     rows = query("SELECT p.*, c.name AS category FROM products p JOIN categories c ON c.id=p.cat WHERE p.id=?", pid)

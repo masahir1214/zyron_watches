@@ -23,7 +23,7 @@
     <div id="bank" class="bank">
       <p>Transfer the total amount, then enter the transaction ID.</p>
       {% for k, label in [("bank_name","Bank"),("account_title","Account title"),("account_number","Account number"),("iban","IBAN")] %}{% if pay.get(k) %}<p>{{ label }}: <b>{{ pay[k] }}</b></p>{% endif %}{% endfor %}
-      {% if pay.get("qr") %}<img src="{{ url_for('static', filename='uploads/' + pay['qr']) }}" alt="Payment QR code">{% endif %}
+      {% if pay.get("qr") %}<img src="{{ upload_url(pay['qr']) }}" alt="Payment QR code">{% endif %}
       <input name="reference" placeholder="Transaction ID" maxlength="60">
     </div>
     {% endif %}

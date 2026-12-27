@@ -1,8 +1,8 @@
 orders.db
 __pycache__/
 store.db
-static/uploads/
 ADMIN_PASSWORD.txt
-secret_key.txt
 *.patch
 database.txt
+.env
+static/uploads/

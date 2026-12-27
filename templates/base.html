@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ZYRON Watches</title>
-<link rel="icon" href="{{ url_for('static', filename=media.logo) }}">
+<link rel="icon" href="{{ media.logo }}">
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
 </head>
@@ -11,7 +11,7 @@
 <div class="sale">Today sale <b>70% off</b>, ends in <span id="timer">today</span></div>
 <div class="topbar wrap"><span>Free shipping all over Pakistan</span><span>Support 24/7</span></div>
 <header class="wrap">
-  <a class="logo" href="/"><img src="{{ url_for('static', filename=media.logo) }}" alt="ZYRON Watches"></a>
+  <a class="logo" href="/"><img src="{{ media.logo }}" alt="ZYRON Watches"></a>
   <nav><a href="/">Home</a><a href="/shop">Shop</a>{% for c in categories %}<a href="{{ url_for('shop', cat=c) }}">{{ c }}</a>{% endfor %}</nav>
   <form action="/shop" class="search"><input name="q" placeholder="Search watches" aria-label="Search watches"></form>
   <a href="/cart">Cart <span class="badge">{{ cart_count }}</span></a>

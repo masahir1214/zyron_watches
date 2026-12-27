@@ -1,28 +1,16 @@
 import hmac, json, os, re, secrets
 from werkzeug.middleware.proxy_fix import ProxyFix
+import config
+config.load()
 from flask import Flask, abort, redirect, render_template, request, session, url_for
 import admin
 import reviews
-from db import ROOT, connect, init, query, recent, record
+from db import connect, init, query, recent, record
+import storage
 
-app = Flask(__name__)
-def secret_key():
-    """SECRET_KEY env, otherwise a random key saved once in secret_key.txt."""
-    if os.environ.get("SECRET_KEY"):
-        return os.environ["SECRET_KEY"]
-    path = os.path.join(ROOT, "secret_key.txt")
-    try:
-        with open(path, "x") as f:
-            f.write(secrets.token_hex(32))
-    except FileExistsError:
-        pass
-    with open(path) as f:
-        key = f.read().strip()
-    if len(key) < 32:
-        raise RuntimeError("secret_key.txt is invalid. Delete it and restart.")
-    return key
-
-app.secret_key = secret_key()
+app = Flask(__name__, static_folder="public/static", static_url_path="/static")
+app.add_template_global(storage.url, "upload_url")
+app.secret_key = os.environ["SECRET_KEY"]
 # Set TRUSTED_PROXIES=1 only when the app is behind a reverse proxy.
 proxies = int(os.environ.get("TRUSTED_PROXIES", 0))
 if proxies:
@@ -30,13 +18,17 @@ if proxies:
 
 MAX_PER_ITEM, MAX_UNITS = 3, 5
 
-app.config.update(MAX_CONTENT_LENGTH=10 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Lax",
+app.config.update(MAX_CONTENT_LENGTH=4 * 1024 * 1024, SESSION_COOKIE_SAMESITE="Lax",
                   SESSION_COOKIE_SECURE=os.environ.get("HTTPS") == "1")
 init()
 app.register_blueprint(admin.bp)
 app.register_blueprint(reviews.bp)
 
 SELECT = """SELECT p.*, c.name AS category FROM products p JOIN categories c ON c.id = p.cat"""
+
+@app.errorhandler(413)
+def too_large(error):
+    return "Upload is too large (4 MB maximum). Go back and choose a smaller image.", 413
 
 def csrf_token():
     return session.setdefault("csrf", secrets.token_hex(16))
@@ -65,8 +57,8 @@ def shared():
     cats = query("SELECT * FROM categories ORDER BY id")
     rows = {r["key"]: r["value"] for r in query("SELECT * FROM settings WHERE key != 'seeded'")}
     contact = {k[8:]: v for k, v in rows.items() if k.startswith("contact_")}
-    saved = {k: "uploads/" + v for k, v in rows.items() if not k.startswith(("contact_", "pay_"))}
-    saved.setdefault("logo", "img/zyron logo.jpeg")
+    saved = {k: storage.url(v) for k, v in rows.items() if not k.startswith(("contact_", "pay_"))}
+    saved.setdefault("logo", url_for("static", filename="img/zyron logo.jpeg"))
     return dict(categories=[c["name"] for c in cats], cat_images={c["name"]: c["image"] for c in cats},
                 media=saved, contact=contact, csrf=csrf_token, cart_count=sum(q for _, q in cart_lines()))
 
@@ -111,8 +103,8 @@ def place_order(customer, lines, total, payment, fee, reference):
             if not con.execute("UPDATE products SET stock=stock-? WHERE id=? AND stock>=?", (q, p["id"], q)).rowcount:
                 raise SoldOut(p["name"])
         items = json.dumps([(p["id"], p["name"], q, p["price"]) for p, q in lines])
-        return con.execute("INSERT INTO orders(name,phone,address,items,total,payment,fee,reference) VALUES(?,?,?,?,?,?,?,?)",
-                           (*customer, items, total + fee, payment, fee, reference)).lastrowid
+        return con.execute("INSERT INTO orders(name,phone,address,items,total,payment,fee,reference) VALUES(?,?,?,?,?,?,?,?) RETURNING id",
+                           (*customer, items, total + fee, payment, fee, reference)).fetchone()[0]
 
 @app.route("/cart", methods=["GET", "POST"])
 def cart():

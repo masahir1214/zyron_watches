@@ -1,9 +1,11 @@
-import hmac, json, os, sqlite3, uuid
+import hmac, json, os
+import psycopg
 from flask import Blueprint, abort, flash, redirect, render_template, request, session, url_for
-from db import ROOT, connect, query, recent, record
+from db import connect, query, recent, record
+import storage
 
 bp = Blueprint("admin", __name__, url_prefix="/admin")
-UPLOADS = os.path.join(ROOT, "static", "uploads")
+ROOT = os.path.dirname(os.path.abspath(__file__))
 STATUSES = ["New", "Shipped", "Delivered", "Cancelled"]
 
 def admin_password():
@@ -31,17 +33,12 @@ def save_image(field):
            else "webp" if head[:4] == b"RIFF" and head[8:] == b"WEBP" else None)
     if not ext:
         raise ValueError("Only PNG, JPG or WEBP images are allowed.")
-    os.makedirs(UPLOADS, exist_ok=True)
-    name = f"{uuid.uuid4().hex}.{ext}"
-    f.save(os.path.join(UPLOADS, name))
-    return name
+    return storage.upload(f.read(), ext)
 
 def remove_reviews(where, value):
     """Delete reviews together with their photo files."""
     for r in query(f"SELECT image FROM reviews WHERE {where} AND image IS NOT NULL", value):
-        path = os.path.join(UPLOADS, r["image"])
-        if os.path.exists(path):
-            os.remove(path)
+        storage.delete(r["image"])
     query(f"DELETE FROM reviews WHERE {where}", value)
 
 @bp.before_request
@@ -128,7 +125,7 @@ def category():
         flash("Category saved.")
     except ValueError as e:
         flash(str(e))
-    except sqlite3.IntegrityError:
+    except psycopg.IntegrityError:
         flash("This category already exists.")
     return back("categories")
 
@@ -175,7 +172,7 @@ def contact():
         flash("Enter a valid email.")
     else:
         for k, v in f.items():
-            query("INSERT OR REPLACE INTO settings VALUES(?,?)", "contact_" + k, v)
+            query("INSERT INTO settings VALUES(?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value", "contact_" + k, v)
         flash("Contact details saved.")
     return back("contact")
 
@@ -205,7 +202,7 @@ def payment():
         if qr:
             f["qr"] = qr
         for k, v in f.items():
-            query("INSERT OR REPLACE INTO settings VALUES(?,?)", "pay_" + k, v)
+            query("INSERT INTO settings VALUES(?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value", "pay_" + k, v)
         if "remove_qr" in request.form:
             query("DELETE FROM settings WHERE key='pay_qr'")
         flash("Payment settings saved.")
@@ -219,7 +216,7 @@ def images():
         for key in ("logo", "slide1", "slide2"):
             name = save_image(key)
             if name:
-                query("INSERT OR REPLACE INTO settings VALUES(?,?)", key, name)
+                query("INSERT INTO settings VALUES(?,?) ON CONFLICT (key) DO UPDATE SET value=excluded.value", key, name)
         flash("Images saved.")
     except ValueError as e:
         flash(str(e))

@@ -15,7 +15,7 @@
 {% elif tab == "products" %}
 {% for p in [none] + products %}
 <div class="row"><form method="post" action="{{ url_for('admin.product') }}" enctype="multipart/form-data">{{ token() }}
-  {% if p %}<input type="hidden" name="id" value="{{ p.id }}">{% if p.image %}<img src="{{ url_for('static', filename='uploads/' + p.image) }}" alt="">{% endif %}{% else %}<b>New product</b>{% endif %}
+  {% if p %}<input type="hidden" name="id" value="{{ p.id }}">{% if p.image %}<img src="{{ upload_url(p.image) }}" alt="">{% endif %}{% else %}<b>New product</b>{% endif %}
   <label>Name<input name="name" value="{{ p.name if p }}" required></label>
   <label>Category<select name="cat">{% for c in cats %}<option value="{{ c.id }}" {{ 'selected' if p and p.cat == c.id }}>{{ c.name }}</option>{% endfor %}</select></label>
   <label>Price<input type="number" name="price" min="1" value="{{ p.price if p }}" required></label>
@@ -29,7 +29,7 @@
 {% elif tab == "categories" %}
 {% for c in [none] + cats %}
 <div class="row"><form method="post" action="{{ url_for('admin.category') }}" enctype="multipart/form-data">{{ token() }}
-  {% if c %}<input type="hidden" name="id" value="{{ c.id }}">{% if c.image %}<img src="{{ url_for('static', filename='uploads/' + c.image) }}" alt="">{% endif %}{% endif %}
+  {% if c %}<input type="hidden" name="id" value="{{ c.id }}">{% if c.image %}<img src="{{ upload_url(c.image) }}" alt="">{% endif %}{% endif %}
   <label>{{ "Name" if c else "New category" }}<input name="name" value="{{ c.name if c }}" required></label>
   <label>Image<input type="file" name="image" accept="image/png,image/jpeg,image/webp"></label><button>Save</button></form>
   {% if c %}<form method="post" action="{{ url_for('admin.delete_category', cid=c.id) }}">{{ token() }}<button>Delete</button></form>{% endif %}</div>
@@ -42,7 +42,7 @@
 {% else %}<p>No orders yet.</p>{% endfor %}
 {% elif tab == "reviews" %}
 {% for r in reviews %}<div class="row"><p><b>{{ r.product_name }}</b>: {{ r.rating }}/5, {{ r.name }}<br>{{ r.text }}</p>
-  {% if r.image %}<a href="{{ url_for('static', filename='uploads/' + r.image) }}" target="_blank"><img src="{{ url_for('static', filename='uploads/' + r.image) }}" alt="Review photo"></a>{% endif %}
+  {% if r.image %}<a href="{{ upload_url(r.image) }}" target="_blank"><img src="{{ upload_url(r.image) }}" alt="Review photo"></a>{% endif %}
   {% if r.approved %}<b>Approved</b>{% else %}<form method="post" action="{{ url_for('admin.approve_review', rid=r.id) }}">{{ token() }}<button>Approve</button></form>{% endif %}
   <form method="post" action="{{ url_for('admin.delete_review', rid=r.id) }}">{{ token() }}<button>Delete</button></form></div>
 {% else %}<p>No reviews yet.</p>{% endfor %}
@@ -50,7 +50,7 @@
 <form method="post" action="{{ url_for('admin.payment') }}" enctype="multipart/form-data" class="row">{{ token() }}
   {% for k, t in [("bank_name","Bank name"),("account_title","Account title"),("account_number","Account number"),("iban","IBAN")] %}<label>{{ t }}<input name="{{ k }}" value="{{ pay.get(k, '') }}" maxlength="80"></label>{% endfor %}
   <label>QR code image<input type="file" name="qr" accept="image/png,image/jpeg,image/webp"></label>
-  {% if pay.get("qr") %}<img src="{{ url_for('static', filename='uploads/' + pay['qr']) }}" alt="Current QR code"><label><input type="checkbox" name="remove_qr"> Remove QR</label>{% endif %}
+  {% if pay.get("qr") %}<img src="{{ upload_url(pay['qr']) }}" alt="Current QR code"><label><input type="checkbox" name="remove_qr"> Remove QR</label>{% endif %}
   <label><input type="checkbox" name="cod_fee_on" {{ 'checked' if pay.get('cod_fee_on', '1') == '1' }}> Add COD charges</label>
   <label>COD charge (Rs)<input type="number" name="cod_fee" min="0" max="10000" value="{{ pay.get('cod_fee', 50) }}"></label>
   <button>Save</button></form>
