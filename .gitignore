@@ -6,3 +6,6 @@ ADMIN_PASSWORD.txt
 database.txt
 .env
 static/uploads/
+
+# Added by ggshield
+.cache_ggshield
