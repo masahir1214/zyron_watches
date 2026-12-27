@@ -62,6 +62,12 @@ def shared():
     return dict(categories=[c["name"] for c in cats], cat_images={c["name"]: c["image"] for c in cats},
                 media=saved, contact=contact, csrf=csrf_token, cart_count=sum(q for _, q in cart_lines()))
 
+@app.route("/health")
+def health():
+    """Pinged by a scheduler: keeps Render awake and gives Supabase some database activity."""
+    query("SELECT COUNT(*) FROM categories")
+    return "ok"
+
 @app.route("/")
 def home():
     items = query(SELECT)
